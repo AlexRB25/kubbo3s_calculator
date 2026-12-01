@@ -28,7 +28,7 @@ Calcula costos y precios de tus impresiones 3D y lleva el control de tu taller.
 Hecha por personas que imprimen y venden, para talleres de impresión 3D de cualquier tamaño: desde tu primera impresora hasta una granja completa.
 
 CALCULA COSTOS Y PRECIOS
-• Costo por pieza con filamento, electricidad, desgaste y mano de obra
+• Costo por pieza con filamento, electricidad, desgaste y posprocesado
 • Precio de venta sugerido según tu margen de ganancia
 • Precios por canal: venta directa, Mercado Libre, TikTok Shop y los que tú agregues, con sus comisiones y envíos
 • Embalaje y paqueterías incluidos en el cálculo
@@ -47,8 +47,8 @@ Usa la misma cuenta en la app, en la calculadora web y en las herramientas 3D de
 TRABAJA EN EQUIPO
 Invita a tus colaboradores para que registren impresiones y ventas en el mismo taller, cada uno con su propia cuenta.
 
-PLANES
-Empieza gratis, sin tarjeta. Cuando tu taller crezca, sube a Maker, Taller o Fábrica para tener más productos, impresoras, colaboradores y almacenamiento.
+COTIZA
+Haz cotizaciones para tus clientes y compártelas en PDF o por WhatsApp.
 
 Tus datos son tuyos: no vendemos tu información y la app no tiene anuncios.
 
