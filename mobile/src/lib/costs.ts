@@ -503,7 +503,32 @@ export type LevelPrices = { list: number; normal: number; discount: number; whol
 export function levelPrices(cost: number, channel: Channel, levels: PriceLevels, shippingAt?: (price: number) => number): LevelPrices {
   const at = (pct: number) => (shippingAt ? suggestedPriceWithShipping(cost, channel, pct, shippingAt) : suggestedPrice(cost, channel, pct));
   const normal = at(levels.normal);
-  return { list: normal * (1 + levels.list_extra / 100), normal, discount: at(levels.discount), wholesale: at(levels.wholesale) };
+  let list = normal * (1 + levels.list_extra / 100);
+  // A dearer price can fall in a dearer shipping range (Mercado Libre from $299): then the list price goes up until it
+  // leaves at least the profit of the normal one.
+  if (shippingAt && levels.list_extra > 0 && normal > 0) {
+    const goal = unitProfit(normal, cost, channel, shippingAt(normal));
+    if (unitProfit(list, cost, channel, shippingAt(list)) < goal - 0.005) list = priceLeaving(goal, cost, channel, shippingAt, list);
+  }
+  return { list, normal, discount: at(levels.discount), wholesale: at(levels.wholesale) };
+}
+
+/**
+ * The lowest price from `from` up that leaves `profit` once the product, the channel's cut and the shipping at that
+ * price are paid.
+ */
+function priceLeaving(profit: number, cost: number, channel: Channel, shippingAt: (price: number) => number, from: number) {
+  const kept = 1 - channelPct(channel) / 100;
+  if (kept <= 0.01) return 0;
+  const priceFor = (shipping: number) => (cost + channel.fixed_fee + shipping + profit) / kept;
+  let price = Math.max(from, priceFor(shippingAt(from)));
+  for (let round = 0; round < 8; round++) {
+    const next = priceFor(shippingAt(price));
+    if (Math.abs(next - price) < 0.005) return next;
+    // Between two shipping ranges it could bounce: keep the higher, so the shipping is always covered.
+    price = Math.max(price, next);
+  }
+  return price;
 }
 
 export type PriceLevel = keyof LevelPrices | 'below';
