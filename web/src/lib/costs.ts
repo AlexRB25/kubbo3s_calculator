@@ -460,11 +460,27 @@ export function priceBuildUp(price: number, cost: number, channel: Channel, ship
   if (reseller) lines.push({ label: `Revendedores ${pctLabel(reseller)}`, hint: `del precio: ${money(price)} × ${pctLabel(reseller)}`, value: ofPrice(reseller) });
   const base = cost + profit + shipping + fee;
   const kept = 1 - pct / 100;
+  // Who takes each % of the price: the store, the government, the resellers.
+  const takers = [
+    commission ? `la comisión de ${channel.name} (${pctLabel(commission)})` : '',
+    tax ? `los impuestos (${pctLabel(tax)})` : '',
+    reseller ? `los revendedores (${pctLabel(reseller)})` : '',
+  ].filter(Boolean);
+  const takersText = takers.length > 1 ? `${takers.slice(0, -1).join(', ')} y ${takers[takers.length - 1]}` : takers[0] ?? '';
+  const many = takers.length > 1;
+  /** Where the money of the sale goes besides you: "Mercado Libre $47.72 · impuestos $22.15 · revendedores $48.95". */
+  const goesTo = [
+    commission || fee ? `${channel.name} ${money(ofPrice(commission) + fee)}` : '',
+    tax ? `impuestos ${money(ofPrice(tax))}` : '',
+    reseller ? `revendedores ${money(ofPrice(reseller))}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const formula =
     pct > 0 && kept > 0
-      ? `(${money(cost)} costo + ${money(profit)} ganancia${shipping > 0 ? ` + ${money(shipping)} envío` : ''}${fee > 0 ? ` + ${money(fee)} cuota` : ''}) = ${money(base)} ÷ (1 − ${pctLabel(pct)}) = ${money(base)} ÷ ${Math.round(kept * 10000) / 10000} = ${money(price)}. Se divide, no se suma, porque ${channel.name} cobra su ${pctLabel(pct)} sobre el precio final: si solo sumaras el ${pctLabel(pct)} al costo, te quitaría más de lo que sumaste.`
+      ? `(${money(cost)} costo + ${money(profit)} ganancia${shipping > 0 ? ` + ${money(shipping)} envío` : ''}${fee > 0 ? ` + ${money(fee)} cuota` : ''}) = ${money(base)} ÷ (1 − ${pctLabel(pct)}) = ${money(base)} ÷ ${Math.round(kept * 10000) / 10000} = ${money(price)}. Se divide, no se suma, porque ${takersText}${many ? `, ${pctLabel(pct)} en total,` : ''} ${many ? 'salen' : 'sale'} del precio final: si solo sumaras el ${pctLabel(pct)} al costo, te quitarían más de lo que sumaste.`
       : `${money(cost)} costo + ${money(profit)} ganancia${shipping > 0 ? ` + ${money(shipping)} envío` : ''}${fee > 0 ? ` + ${money(fee)} cuota` : ''} = ${money(price)}.`;
-  return { lines, formula };
+  return { lines, formula, goesTo };
 }
 
 /**

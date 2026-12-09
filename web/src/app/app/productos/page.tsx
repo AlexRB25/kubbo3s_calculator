@@ -1370,7 +1370,6 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                 const price = useSuggested ? suggestedShipped : typed;
                 const quotes = shippingQuotes(channel, carriers, grams, box, price);
                 const shipping = shippingAt(price);
-                const fees = channelFees(channel, price);
                 const profit = unitProfit(price, cost.total, channel, shipping);
                 const build = priceBuildUp(price, cost.total, channel, shipping, margin);
                 return (
@@ -1452,7 +1451,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                         <p className={`text-xs ${profit < 0 ? "text-bad" : "text-money"}`}>
                           {price > 0 ? `${Math.round((profit / price) * 100)}% de la venta` : ""}
                           {cost.total > 0 ? ` · ${Math.round((profit / cost.total) * 100)}% sobre el costo` : ""}
-                          {fees > 0 ? ` · ${channel.name} se queda con ${money(fees)}` : ""}
+                          {build.goesTo ? ` · se van a: ${build.goesTo}` : ""}
                         </p>
                         {profit < 0 && <p className="text-xs text-bad">Con este precio pierdes dinero en cada venta.</p>}
                       </div>

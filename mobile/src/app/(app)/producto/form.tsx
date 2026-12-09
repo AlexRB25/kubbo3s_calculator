@@ -23,7 +23,6 @@ import {
 } from "@/components/ui";
 import { Colors, Radius, Spacing, themed } from "@/constants/theme";
 import {
-  channelFees,
   costDetail,
   costDetailLines,
   costPerGram,
@@ -1177,7 +1176,7 @@ export default function ProductFormScreen() {
                   <Muted style={{ fontSize: 12 }}>{`Cómo sale: ${build.formula}`}</Muted>
                   <Line strong label="Te queda de ganancia" value={money(profit)} />
                   <Muted>
-                    {`${price > 0 ? `${Math.round((profit / price) * 100)}% de la venta` : ""}${cost.total > 0 ? ` · ${Math.round((profit / cost.total) * 100)}% sobre el costo` : ""} · ${channel.name} se queda con ${money(channelFees(channel, price))}`}
+                    {`${price > 0 ? `${Math.round((profit / price) * 100)}% de la venta` : ""}${cost.total > 0 ? ` · ${Math.round((profit / cost.total) * 100)}% sobre el costo` : ""}${build.goesTo ? ` · se van a: ${build.goesTo}` : ""}`}
                   </Muted>
                   {profit < 0 && (
                     <ErrorText>Con este precio pierdes dinero en cada venta.</ErrorText>
