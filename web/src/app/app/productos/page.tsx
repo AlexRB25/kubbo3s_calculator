@@ -23,6 +23,7 @@ import {
   isResin,
   packagingName,
   plateCombos,
+  priceBuildUp,
   piecesOnPlate,
   pieceShares,
   wastePct,
@@ -1371,7 +1372,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                 const shipping = shippingAt(price);
                 const fees = channelFees(channel, price);
                 const profit = unitProfit(price, cost.total, channel, shipping);
-                const pct = channelPct(channel);
+                const build = priceBuildUp(price, cost.total, channel, shipping, margin);
                 return (
                   <div key={channel.id} role="tabpanel" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                     <div className="flex flex-col gap-3">
@@ -1435,13 +1436,19 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
 
                     <div className="flex flex-col gap-3">
                       <div className="flex flex-col gap-1 rounded-lg bg-ink p-3">
-                        <p className="mb-1 text-sm font-semibold">Desglose de cada venta</p>
-                        <Line label={useSuggested ? "Precio sugerido" : "Tu precio"} value={money(price)} />
-                        <Line label={`Comisión e impuestos (${Math.round(pct * 100) / 100}%)`} value={`− ${money((price * pct) / 100)}`} />
-                        {channel.fixed_fee > 0 && <Line label="Cuota fija por venta" value={`− ${money(channel.fixed_fee)}`} />}
-                        {shipping > 0 && <Line label="Envío que pagas" value={`− ${money(shipping)}`} />}
-                        <Line label="Costo del producto" value={`− ${money(cost.total)}`} />
-                        <Line strong label="Ganancia" value={money(profit)} />
+                        <p className="mb-1 text-sm font-semibold">Cómo se arma el precio</p>
+                        {build.lines.map((line, index) => (
+                          <div key={line.label}>
+                            <Line label={`${index ? "+ " : ""}${line.label}`} value={money(line.value)} />
+                            <p className="pl-3 text-xs text-muted">{line.hint}</p>
+                          </div>
+                        ))}
+                        <Line strong label={`= ${useSuggested ? "Precio sugerido" : "Tu precio"}`} value={money(price)} />
+                        <p className="mt-1 text-xs text-muted">
+                          <span className="font-semibold">Cómo sale: </span>
+                          {build.formula}
+                        </p>
+                        <Line strong label="Te queda de ganancia" value={money(profit)} />
                         <p className={`text-xs ${profit < 0 ? "text-bad" : "text-money"}`}>
                           {price > 0 ? `${Math.round((profit / price) * 100)}% de la venta` : ""}
                           {cost.total > 0 ? ` · ${Math.round((profit / cost.total) * 100)}% sobre el costo` : ""}

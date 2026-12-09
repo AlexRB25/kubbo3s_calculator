@@ -425,6 +425,48 @@ export function suggestedPrice(cost: number, channel: Channel, markupPct: number
   return (cost * (1 + markupPct / 100) + channel.fixed_fee + shipping) / kept;
 }
 
+export type BuildLine = { label: string; hint: string; value: number };
+
+/**
+ * How a sale's price is put together, from what you pay to what the store takes: production, profit, shipping and fixed
+ * fee, then commission, taxes and resellers (a % of the price). The lines add up to `price`. `formula` shows the
+ * suggested price worked out: (cost + profit + shipping + fee) ÷ (1 − the store's %), since the store's % is taken from
+ * the final price, not from the cost.
+ */
+export function priceBuildUp(price: number, cost: number, channel: Channel, shipping: number, markupPct?: number) {
+  const ofPrice = (pct: number) => (price * pct) / 100;
+  const commission = Number(channel.commission_pct) || 0;
+  const tax = Number(channel.tax_pct ?? 0) || 0;
+  const reseller = Number(channel.reseller_share ?? 0) || 0;
+  const fee = Number(channel.fixed_fee) || 0;
+  const profit = unitProfit(price, cost, channel, shipping);
+  const pct = channelPct(channel);
+  const pctLabel = (value: number) => `${Math.round(value * 100) / 100} %`;
+  const lines: BuildLine[] = [
+    { label: 'Costo del producto', hint: 'filamento, luz, desgaste, insumos… (pestaña Costos)', value: cost },
+    {
+      label: 'Tu ganancia',
+      hint:
+        markupPct != null && Math.abs(profit - (cost * markupPct) / 100) < 0.05
+          ? `${pctLabel(markupPct)} sobre el costo: ${money(cost)} × ${pctLabel(markupPct)}`
+          : 'lo que te queda con este precio',
+      value: profit,
+    },
+  ];
+  if (shipping > 0) lines.push({ label: 'Envío que pagas', hint: 'paquetería más cara del canal + caja', value: shipping });
+  if (fee > 0) lines.push({ label: 'Cuota fija por venta', hint: channel.name, value: fee });
+  if (commission) lines.push({ label: `Comisión ${pctLabel(commission)}`, hint: `del precio: ${money(price)} × ${pctLabel(commission)}`, value: ofPrice(commission) });
+  if (tax) lines.push({ label: `Impuestos ${pctLabel(tax)}`, hint: `del precio: ${money(price)} × ${pctLabel(tax)}`, value: ofPrice(tax) });
+  if (reseller) lines.push({ label: `Revendedores ${pctLabel(reseller)}`, hint: `del precio: ${money(price)} × ${pctLabel(reseller)}`, value: ofPrice(reseller) });
+  const base = cost + profit + shipping + fee;
+  const kept = 1 - pct / 100;
+  const formula =
+    pct > 0 && kept > 0
+      ? `(${money(cost)} costo + ${money(profit)} ganancia${shipping > 0 ? ` + ${money(shipping)} envío` : ''}${fee > 0 ? ` + ${money(fee)} cuota` : ''}) = ${money(base)} ÷ (1 − ${pctLabel(pct)}) = ${money(base)} ÷ ${Math.round(kept * 10000) / 10000} = ${money(price)}. Se divide, no se suma, porque ${channel.name} cobra su ${pctLabel(pct)} sobre el precio final: si solo sumaras el ${pctLabel(pct)} al costo, te quitaría más de lo que sumaste.`
+      : `${money(cost)} costo + ${money(profit)} ganancia${shipping > 0 ? ` + ${money(shipping)} envío` : ''}${fee > 0 ? ` + ${money(fee)} cuota` : ''} = ${money(price)}.`;
+  return { lines, formula };
+}
+
 /**
  * How much to earn, as % of the production cost: the usual price, the most it comes down in an
  * offer, and the wholesale price from `wholesale_min` pieces. `list_extra` is the % over the usual

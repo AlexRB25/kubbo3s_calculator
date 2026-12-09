@@ -24,7 +24,6 @@ import {
 import { Colors, Radius, Spacing, themed } from "@/constants/theme";
 import {
   channelFees,
-  channelPct,
   costDetail,
   costDetailLines,
   costPerGram,
@@ -34,6 +33,7 @@ import {
   levelPrices,
   packagingName,
   overheadPerPiece,
+  priceBuildUp,
   priceLevels,
   productCost,
   shippingFor,
@@ -1110,7 +1110,7 @@ export default function ProductFormScreen() {
                 ? suggestedShipped
                 : num(prices[channel.id] ?? "");
               const shipping = shippingAt(price);
-              const pct = channelPct(channel);
+              const build = priceBuildUp(price, cost.total, channel, shipping, margin);
               const profit = unitProfit(price, cost.total, channel, shipping);
               return (
                 <Card key={channel.id}>
@@ -1157,29 +1157,25 @@ export default function ProductFormScreen() {
                         : `Sugerido: ${money(suggestedShipped)} con envío · es precio ${LEVEL_LABEL[levelOf(price, levelPrices(cost.total, channel, levels, shippingAt), levels)]}`
                     }
                   />
-                  <Heading>Desglose de cada venta</Heading>
+                  <Heading>Cómo se arma el precio</Heading>
+                  {build.lines.map((line, index) => (
+                    <View key={line.label}>
+                      <Line
+                        label={`${index ? "+ " : ""}${line.label}`}
+                        value={money(line.value)}
+                      />
+                      <Muted style={{ fontSize: 12, paddingLeft: 12 }}>
+                        {line.hint}
+                      </Muted>
+                    </View>
+                  ))}
                   <Line
-                    label={useSuggested ? "Precio sugerido" : "Tu precio"}
+                    strong
+                    label={`= ${useSuggested ? "Precio sugerido" : "Tu precio"}`}
                     value={money(price)}
                   />
-                  <Line
-                    label={`Comisión e impuestos (${Math.round(pct * 100) / 100}%)`}
-                    value={`− ${money((price * pct) / 100)}`}
-                  />
-                  {channel.fixed_fee > 0 && (
-                    <Line
-                      label="Cuota fija por venta"
-                      value={`− ${money(channel.fixed_fee)}`}
-                    />
-                  )}
-                  {shipping > 0 && (
-                    <Line label="Envío que pagas" value={`− ${money(shipping)}`} />
-                  )}
-                  <Line
-                    label="Costo del producto"
-                    value={`− ${money(cost.total)}`}
-                  />
-                  <Line strong label="Ganancia" value={money(profit)} />
+                  <Muted style={{ fontSize: 12 }}>{`Cómo sale: ${build.formula}`}</Muted>
+                  <Line strong label="Te queda de ganancia" value={money(profit)} />
                   <Muted>
                     {`${price > 0 ? `${Math.round((profit / price) * 100)}% de la venta` : ""}${cost.total > 0 ? ` · ${Math.round((profit / cost.total) * 100)}% sobre el costo` : ""} · ${channel.name} se queda con ${money(channelFees(channel, price))}`}
                   </Muted>
