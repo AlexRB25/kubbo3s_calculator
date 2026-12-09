@@ -14,6 +14,7 @@ import { Empty, Line, Modal, PageHeader, Switch, TableCard } from "@/components/
 import {
   channelFees,
   channelPct,
+  costDetailLines,
   materialUnitCost,
   overheadPerPiece,
   processesCost,
@@ -37,12 +38,13 @@ import {
   priceLevels,
   LEVEL_LABEL,
   type Combo,
+  type DetailLine,
   type PriceLevels,
 } from "@/lib/costs";
 import { LevelPricesInfo, LevelsFields, draftOf, readLevels } from "@/components/app/PriceLevels";
 import { useData, useSave } from "@/lib/data";
 import { filamentColors } from "@/lib/labels";
-import { duration, field, money, num } from "@/lib/format";
+import { duration, field, money, num, weight } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { imageUrl, supabase, uploadProductImage } from "@/lib/supabase";
 import type { Filament, Part, Plate, Printer, Product } from "@/lib/types";
@@ -146,21 +148,40 @@ function ComboCard({ title, hint, combo }: { title: string; hint: string; combo:
       </p>
       <p className="text-xs text-muted">{hint}</p>
       <ul className="flex flex-col gap-0.5 text-sm">
-        {combo.choices.map(({ part, plate, printer, perPiece }) => (
-          <li key={part.id} className="flex justify-between gap-3">
-            <span>
-              {part.needed > 1 ? `${part.needed} × ` : ""}
-              {part.name}{" "}
-              <span className="text-muted">
-                · {plate.name} en {modelName(printer)}
+        {combo.choices.map(({ part, plate, printer, perPiece, share, count }) => {
+          const plateGrams = Object.values(plate.grams).reduce((total, grams) => total + (Number(grams) || 0), 0);
+          return (
+            <li key={part.id} className="flex flex-col">
+              <span className="flex justify-between gap-3">
+                <span>
+                  {part.needed > 1 ? `${part.needed} × ` : ""}
+                  {part.name}{" "}
+                  <span className="text-muted">
+                    · {plate.name} en {modelName(printer)}
+                  </span>
+                </span>
+                <span className="tabular-nums">{money(perPiece * part.needed)}</span>
               </span>
-            </span>
-            <span className="tabular-nums">{money(perPiece * part.needed)}</span>
-          </li>
-        ))}
+              <span className="text-xs text-muted">
+                La placa: {weight(plateGrams)} y {duration(plate.minutes)}, {count} {count === 1 ? "pieza" : "piezas"}. A cada una le toca{" "}
+                {Math.round(share * 1000) / 10} %: {weight(plateGrams * share)} y {duration(plate.minutes * share)}.
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
+}
+
+/** The detail under a cost line: what it is made of ("PLA Oro: 150 g × $0.35/g"). */
+function DetailLines({ lines }: { lines: DetailLine[] }) {
+  return lines.map((line) => (
+    <p key={line.label} className="flex justify-between gap-4 pl-3 text-xs text-muted">
+      <span>{line.label}</span>
+      <span className="tabular-nums">{line.value}</span>
+    </p>
+  ));
 }
 
 function ProductForm({ product, onDone }: { product?: Product; onDone: () => void }) {
@@ -302,6 +323,8 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
   const share = overheadPerPiece(profile);
   const made = dearest?.cost ?? { filament: 0, electricity: 0, machine: 0, extra: added, total: added };
   const cost = { ...made, overhead: share, total: made.total + share };
+  // What the filament, electricity and wear are made of (grams, hours, watts, prices).
+  const details = dearest ? costDetailLines(dearest.detail, kwhPrice) : null;
 
   const draft = {
     parts,
@@ -1220,8 +1243,11 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
           )}
           <div className="flex flex-col gap-1 rounded-lg bg-ink p-3">
             <Line label="Filamento" value={money(cost.filament)} />
+            {details && <DetailLines lines={details.filament} />}
             <Line label="Luz" value={money(cost.electricity)} />
+            {details && <DetailLines lines={details.electricity} />}
             <Line label="Desgaste de máquina" value={money(cost.machine)} />
+            {details && <DetailLines lines={details.machine} />}
             {supplyCost > 0 && <Line label="Insumos" value={money(supplyCost)} />}
             {jobCost > 0 && <Line label="Posprocesado" value={money(jobCost)} />}
             <Line label="Otros costos" value={money(cost.extra - supplyCost - jobCost)} />

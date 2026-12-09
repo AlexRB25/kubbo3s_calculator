@@ -14,6 +14,7 @@ import {
   ErrorText,
   Field,
   Heading,
+  DetailLines,
   Line,
   Muted,
   Row,
@@ -24,6 +25,8 @@ import { Colors, Radius, Spacing, themed } from "@/constants/theme";
 import {
   channelFees,
   channelPct,
+  costDetail,
+  costDetailLines,
   costPerGram,
   filamentName,
   LEVEL_LABEL,
@@ -298,6 +301,11 @@ export default function ProductFormScreen() {
     profile?.waste_rules,
     overheadPerPiece(profile),
     postProcesses,
+  );
+  // What the filament, electricity and wear are made of (grams, hours, watts, prices).
+  const details = costDetailLines(
+    costDetail(draft, filaments, printers, profile?.kwh_price ?? 0, profile?.waste_rules),
+    profile?.kwh_price ?? 0,
   );
 
   // What the last sliced file said, shown under the recipe so the user can check the matches.
@@ -905,8 +913,11 @@ export default function ProductFormScreen() {
 
           <Card>
             <Line label="Filamento" value={money(cost.filament)} />
+            <DetailLines lines={details.filament} />
             <Line label="Luz" value={money(cost.electricity)} />
+            <DetailLines lines={details.electricity} />
             <Line label="Desgaste de máquina" value={money(cost.machine)} />
+            <DetailLines lines={details.machine} />
             {(cost.supplies ?? 0) > 0 && (
               <Line label="Insumos" value={money(cost.supplies ?? 0)} />
             )}

@@ -315,6 +315,16 @@ export function Line({ label, value, strong }: { label: string; value: string; s
   );
 }
 
+/** The detail under a cost line: what it is made of ("PLA Oro: 150 g × $0.35/g"). */
+export function DetailLines({ lines }: { lines: { label: string; value: string }[] }) {
+  return lines.map((line) => (
+    <Row key={line.label} style={{ justifyContent: 'space-between', alignItems: 'flex-start', paddingLeft: 12 }}>
+      <Text style={[styles.muted, { flex: 1, fontSize: 12 }]}>{line.label}</Text>
+      <Text style={[styles.muted, { fontSize: 12 }]}>{line.value}</Text>
+    </Row>
+  ));
+}
+
 export function Empty({ icon, text }: { icon: IconName; text: string }) {
   return (
     <View style={styles.empty}>

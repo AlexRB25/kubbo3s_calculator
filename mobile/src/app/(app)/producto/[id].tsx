@@ -2,11 +2,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Text, View } from 'react-native';
 
 import { ProductThumb } from '@/components/product-thumb';
-import { Button, Card, Empty, Heading, Line, Muted, Row, Screen } from '@/components/ui';
+import { Button, Card, DetailLines, Empty, Heading, Line, Muted, Row, Screen } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
-import { channelFees, costPerGram, filamentName, packagingName, overheadPerPiece, priceLevels, productCost, shippingFor, suggestedPrice, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
+import { channelFees, costDetail, costDetailLines, packagingName, overheadPerPiece, priceLevels, productCost, shippingFor, suggestedPrice, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
 import { levelsLine } from '@/lib/levels';
-import { duration, money, weight } from '@/lib/format';
+import { money } from '@/lib/format';
 import { useData } from '@/store/data';
 
 export default function ProductScreen() {
@@ -16,6 +16,8 @@ export default function ProductScreen() {
   if (!product) return <Empty icon="cube-outline" text="Este producto ya no existe." />;
 
   const cost = productCost(product, filaments, printers, profile?.kwh_price ?? 0, materials, profile?.waste_rules, overheadPerPiece(profile), postProcesses);
+  const kwhPrice = profile?.kwh_price ?? 0;
+  const details = costDetailLines(costDetail(product, filaments, printers, kwhPrice, profile?.waste_rules), kwhPrice);
   const machines = printers.filter((printer) => product.printer_ids.includes(printer.id));
   const box = packaging.find((item) => item.id === product.packaging_id);
   const levels = priceLevels(profile, product);
@@ -42,18 +44,14 @@ export default function ProductScreen() {
 
       <Heading>Costo por pieza</Heading>
       <Card>
-        {product.filaments.map((use) => {
-          const filament = filaments.find((item) => item.id === use.filament_id);
-          return (
-            <Line
-              key={use.filament_id}
-              label={`${filament ? filamentName(filament) : 'Filamento eliminado'} · ${weight(use.grams, filament?.kind === 'resin')}`}
-              value={money(use.grams * (filament ? costPerGram(filament) : 0))}
-            />
-          );
-        })}
-        <Line label={`Luz · ${duration(product.print_minutes)}`} value={money(cost.electricity)} />
+        <Line label="Filamento" value={money(cost.filament)} />
+        <DetailLines lines={details.filament} />
+        <Line label="Luz" value={money(cost.electricity)} />
+        <DetailLines lines={details.electricity} />
         <Line label="Desgaste de máquina" value={money(cost.machine)} />
+        <DetailLines lines={details.machine} />
+        {(cost.supplies ?? 0) > 0 && <Line label="Insumos" value={money(cost.supplies ?? 0)} />}
+        {(cost.processes ?? 0) > 0 && <Line label="Posprocesado" value={money(cost.processes ?? 0)} />}
         <Line label="Otros costos" value={money(cost.extra)} />
         {(cost.overhead ?? 0) > 0 && <Line label="Gastos fijos" value={money(cost.overhead ?? 0)} />}
         <Line strong label="Total" value={money(cost.total)} />

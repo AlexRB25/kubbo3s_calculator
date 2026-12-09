@@ -1,4 +1,5 @@
 import { boxGrams } from './box-fit';
+import { duration, money, weight } from './format';
 import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product } from './types';
 
 export type CostBreakdown = {
@@ -48,14 +49,50 @@ function breakdown(uses: Product['filaments'], minutes: number, machines: Printe
 
 /** Where each piece of the product comes from, and what one product costs that way. */
 export type Combo = {
-  /** For each piece: the plate it is printed on and what one of it costs there. */
-  choices: { part: Part; plate: Plate; printer: Printer; perPiece: number }[];
+  /**
+   * For each piece: the plate it is printed on and what one of it costs there; `share` is the part of the plate that
+   * falls on one piece (0.25 = a quarter), `count` the pieces the plate prints.
+   */
+  choices: { part: Part; plate: Plate; printer: Printer; perPiece: number; share: number; count: number }[];
   /** What one product costs this way (extra costs included). */
   cost: CostBreakdown;
   /** Filament and machine time that fall on one product. */
   filaments: FilamentUse[];
   minutes: number;
+  /** What the filament, electricity and wear of one product are made of. */
+  detail: CostDetail;
 };
+
+/**
+ * What the filament, electricity and wear of one product are made of: grams of each filament (`base` as sliced, `grams`
+ * with the waste of Ajustes) and the time on each printer, each with what it costs.
+ */
+export type CostDetail = {
+  filaments: { filament: Filament; base: number; grams: number; cost: number }[];
+  printers: { printer: Printer; minutes: number; electricity: number; machine: number }[];
+};
+
+function detailOf(
+  grams: Map<string, { base: number; grams: number }>,
+  time: Map<string, { printer: Printer; minutes: number }>,
+  filaments: Filament[],
+  kwhPrice: number,
+): CostDetail {
+  return {
+    filaments: [...grams].flatMap(([id, use]) => {
+      const filament = filaments.find((item) => item.id === id);
+      return filament && use.grams > 0 ? [{ filament, ...use, cost: use.grams * costPerGram(filament) }] : [];
+    }),
+    printers: [...time.values()]
+      .filter((use) => use.minutes > 0)
+      .map(({ printer, minutes }) => ({
+        printer,
+        minutes,
+        electricity: (minutes / 60) * ((Number(printer.power_watts) || 0) / 1000) * kwhPrice,
+        machine: (minutes / 60) * ((Number(printer.hourly_cost) || 0) + (Number(printer.consumables_per_hour) || 0)),
+      })),
+  };
+}
 
 /** What printing a plate once costs on its printer: filament, electricity and wear. */
 export function plateCost(plate: Plate, printer: Printer, filaments: Filament[], kwhPrice: number, waste = 0) {
@@ -89,7 +126,7 @@ export function pieceShares(plate: Plate, parts: Part[]): { shares: Record<strin
   return { shares: Object.fromEntries(on.map((part) => [part.id, total > 0 ? weight(part) / total : 0])), byVolume };
 }
 
-type Option = { plate: Plate; printer: Printer; pieces: Record<string, number>; count: number; detail: CostBreakdown; shares: Record<string, number> };
+type Option = { plate: Plate; printer: Printer; pieces: Record<string, number>; count: number; waste: number; detail: CostBreakdown; shares: Record<string, number> };
 
 function optionsOf(product: Recipe, filaments: Filament[], printers: Printer[], kwhPrice: number, waste: WasteRule[] = []): Option[] {
   const parts = partsOf(product);
@@ -98,7 +135,8 @@ function optionsOf(product: Recipe, filaments: Filament[], printers: Printer[], 
     const pieces = plateParts(plate, parts);
     const count = piecesOnPlate(plate, parts);
     if (!printer || count <= 0) return [];
-    return [{ plate, printer, pieces, count, detail: plateCost(plate, printer, filaments, kwhPrice, wastePct(waste, count)), shares: pieceShares(plate, parts).shares }];
+    const pct = wastePct(waste, count);
+    return [{ plate, printer, pieces, count, waste: pct, detail: plateCost(plate, printer, filaments, kwhPrice, pct), shares: pieceShares(plate, parts).shares }];
   });
 }
 
@@ -106,10 +144,12 @@ function optionsOf(product: Recipe, filaments: Filament[], printers: Printer[], 
  * One product built from the plate each piece costs most (or least) on. A plate's cost is shared among the pieces it
  * prints by their volume (a plate of $40 with 10 equal bases makes each base $4; a big piece takes more than a small one).
  */
-function choose(options: Option[], parts: Part[], extra: number, dearer: boolean): Combo | null {
+function choose(options: Option[], parts: Part[], extra: number, dearer: boolean, filaments: Filament[], kwhPrice: number): Combo | null {
   const choices: Combo["choices"] = [];
   const sum = { filament: 0, electricity: 0, machine: 0 };
   const grams = new Map<string, number>();
+  const used = new Map<string, { base: number; grams: number }>();
+  const time = new Map<string, { printer: Printer; minutes: number }>();
   let minutes = 0;
   for (const part of parts) {
     const candidates = options.filter((option) => (option.pieces[part.id] ?? 0) > 0);
@@ -124,15 +164,23 @@ function choose(options: Option[], parts: Part[], extra: number, dearer: boolean
     sum.filament += best.detail.filament * share;
     sum.electricity += best.detail.electricity * share;
     sum.machine += best.detail.machine * share;
-    for (const [id, amount] of Object.entries(best.plate.grams)) grams.set(id, (grams.get(id) ?? 0) + (Number(amount) || 0) * share);
+    for (const [id, amount] of Object.entries(best.plate.grams)) {
+      const base = (Number(amount) || 0) * share;
+      grams.set(id, (grams.get(id) ?? 0) + base);
+      const use = used.get(id) ?? { base: 0, grams: 0 };
+      used.set(id, { base: use.base + base, grams: use.grams + base * (1 + best.waste / 100) });
+    }
     minutes += best.plate.minutes * share;
-    choices.push({ part, plate: best.plate, printer: best.printer, perPiece: one(best) });
+    const on = time.get(best.printer.id) ?? { printer: best.printer, minutes: 0 };
+    time.set(best.printer.id, { printer: best.printer, minutes: on.minutes + best.plate.minutes * share });
+    choices.push({ part, plate: best.plate, printer: best.printer, perPiece: one(best), share: best.shares[part.id] ?? 0, count: best.count });
   }
   return {
     choices,
     cost: { ...sum, extra, total: sum.filament + sum.electricity + sum.machine + extra },
     filaments: [...grams].filter(([, amount]) => amount > 0).map(([filament_id, amount]) => ({ filament_id, grams: amount })),
     minutes,
+    detail: detailOf(used, time, filaments, kwhPrice),
   };
 }
 
@@ -142,7 +190,11 @@ export function plateCombos(product: Recipe, filaments: Filament[], printers: Pr
   const options = optionsOf(product, filaments, printers, kwhPrice, waste);
   const missing = parts.filter((part) => !options.some((option) => (option.pieces[part.id] ?? 0) > 0));
   if (!options.length || missing.length) return { dearest: null, cheapest: null, missing };
-  return { dearest: choose(options, parts, product.extra_cost, true), cheapest: choose(options, parts, product.extra_cost, false), missing };
+  return {
+    dearest: choose(options, parts, product.extra_cost, true, filaments, kwhPrice),
+    cheapest: choose(options, parts, product.extra_cost, false, filaments, kwhPrice),
+    missing,
+  };
 }
 
 /**
@@ -170,11 +222,54 @@ export function productCost(
     total: cost.total + supplies + processes + overhead,
   });
   if (product.plates?.length) {
-    const combo = choose(optionsOf(product, filaments, printers, kwhPrice, waste), partsOf(product), product.extra_cost, true);
+    const combo = choose(optionsOf(product, filaments, printers, kwhPrice, waste), partsOf(product), product.extra_cost, true, filaments, kwhPrice);
     if (combo) return withSupplies(combo.cost);
   }
   const assigned = printers.filter((printer) => product.printer_ids.includes(printer.id));
   return withSupplies(breakdown(product.filaments, product.print_minutes, assigned, filaments, kwhPrice, product.extra_cost));
+}
+
+/**
+ * What the filament, electricity and wear of one product are made of, the same way productCost counts them: from the
+ * dearest plates, or from the single recipe of an older product (its time shared evenly among its printers, as the
+ * cost takes their average).
+ */
+export function costDetail(product: Recipe, filaments: Filament[], printers: Printer[], kwhPrice: number, waste: WasteRule[] = []): CostDetail {
+  if (product.plates?.length) {
+    const combo = choose(optionsOf(product, filaments, printers, kwhPrice, waste), partsOf(product), product.extra_cost, true, filaments, kwhPrice);
+    if (combo) return combo.detail;
+  }
+  const assigned = printers.filter((printer) => product.printer_ids.includes(printer.id));
+  const grams = new Map(product.filaments.map((use) => [use.filament_id, { base: use.grams, grams: use.grams }]));
+  const time = new Map(assigned.map((printer) => [printer.id, { printer, minutes: product.print_minutes / assigned.length }]));
+  return detailOf(grams, time, filaments, kwhPrice);
+}
+
+export type DetailLine = { label: string; value: string };
+
+/** A printer's model as shown to the user ("Bambu Lab A1"). */
+const printerLabel = (printer: Printer) => `${printer.brand ?? ''} ${printer.model ?? ''}`.trim() || printer.name;
+
+/**
+ * The lines under Filamento, Luz and Desgaste: "PLA Oro Bambu: 150 g + 7.5 g de merma × $0.35/g", "Bambu Lab A1:
+ * 2 h 30 min × 120 W × $3.20/kWh", "Bambu Lab A1: 2 h 30 min × $0.76/h".
+ */
+export function costDetailLines(detail: CostDetail, kwhPrice: number) {
+  return {
+    filament: detail.filaments.map(({ filament, base, grams, cost }): DetailLine => {
+      const resin = isResin(filament);
+      const extra = grams - base > 0.05 ? ` + ${weight(grams - base, resin)} de merma` : '';
+      return { label: `${filamentName(filament)}: ${weight(base, resin)}${extra} × ${money(costPerGram(filament))}/${unitOf(filament)}`, value: money(cost) };
+    }),
+    electricity: detail.printers.map(({ printer, minutes, electricity }): DetailLine => ({
+      label: `${printerLabel(printer)}: ${duration(minutes)} × ${Number(printer.power_watts) || 0} W × ${money(kwhPrice)}/kWh`,
+      value: money(electricity),
+    })),
+    machine: detail.printers.map(({ printer, minutes, machine }): DetailLine => ({
+      label: `${printerLabel(printer)}: ${duration(minutes)} × ${money((Number(printer.hourly_cost) || 0) + (Number(printer.consumables_per_hour) || 0))}/h`,
+      value: money(machine),
+    })),
+  };
 }
 
 /**
