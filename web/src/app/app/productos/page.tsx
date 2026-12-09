@@ -1549,6 +1549,10 @@ export default function ProductsPage() {
   const [category, setCategory] = useState("");
   const used = [...new Set(products.flatMap((product) => product.categories ?? []))].sort((a, b) => a.localeCompare(b, "es"));
   const shown = category ? products.filter((product) => product.categories?.includes(category)) : products;
+  // A quick try, not saved: the prices with another resellers' % ("" = as each store has it).
+  const [trialReseller, setTrialReseller] = useState("");
+  const resellersUsed = channels.some((channel) => Number(channel.reseller_share ?? 0) > 0);
+  const priced = trialReseller === "" ? channels : channels.map((channel) => ({ ...channel, reseller_share: Number(trialReseller) }));
 
   return (
     <>
@@ -1563,6 +1567,23 @@ export default function ProductsPage() {
             ))}
           </select>
         )}
+        {(resellersUsed || trialReseller !== "") && (
+          <select
+            className={`input w-auto ${trialReseller !== "" ? "border-brand text-brand" : ""}`}
+            value={trialReseller}
+            onChange={(event) => setTrialReseller(event.target.value)}
+            aria-label="Probar precios con otro % de revendedores"
+            title="Prueba rápida: no cambia tus canales ni tus Ajustes"
+          >
+            <option value="">Revendedores: como en tus canales</option>
+            <option value="0">Probar sin revendedores (0 %)</option>
+            {[5, 10, 15, 20, 25, 30].map((pct) => (
+              <option key={pct} value={pct}>
+                Probar revendedores al {pct} %
+              </option>
+            ))}
+          </select>
+        )}
         <button className="btn" onClick={() => setImporting(true)}>
           Carga rápida (Excel)
         </button>
@@ -1571,6 +1592,14 @@ export default function ProductsPage() {
         </button>
       </PageHeader>
 
+      {trialReseller !== "" && (
+        <p className="mb-3 rounded-lg border border-brand/40 bg-brand/10 px-3 py-2 text-sm">
+          Prueba: precios sugeridos con revendedores al {trialReseller} % en todos los canales. No se guarda: tus canales y Ajustes siguen igual.{" "}
+          <button className="underline" onClick={() => setTrialReseller("")}>
+            Quitar prueba
+          </button>
+        </p>
+      )}
       {products.length === 0 ? (
         <Empty>Da de alta tus productos con su foto, sus piezas, los filamentos que usan y sus placas en cada impresora.</Empty>
       ) : (
@@ -1580,7 +1609,7 @@ export default function ProductsPage() {
               <tr>
                 <th>Producto</th>
                 <th className="num">Costo</th>
-                {channels.map((channel) => (
+                {priced.map((channel) => (
                   <th key={channel.id} className="num">
                     {channel.name}
                   </th>
@@ -1666,7 +1695,7 @@ export default function ProductsPage() {
                         <TipLine strong label="Costo por pieza" value={money(cost)} />
                       </InfoTip>
                     </td>
-                    {channels.map((channel) => {
+                    {priced.map((channel) => {
                       const price = product.prices[channel.id];
                       const shippingAt = (at: number) => shippingFor(channel, carriers, grams, box, at);
                       const suggestedPlain = suggestedPrice(cost, channel, margin);
