@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Empty, Modal, PageHeader, TableCard } from "@/components/app/ui";
-import { filamentName, partsOf, plateParts, productsFrom } from "@/lib/costs";
+import { filamentName, filamentOptions, partsOf, plateParts, productsFrom } from "@/lib/costs";
 import { useData, useSave } from "@/lib/data";
 import { day, duration, num, weight } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
@@ -65,7 +65,10 @@ function PrintForm({ job, onDone }: { job?: PrintJob; onDone: () => void }) {
     ? { filaments: Object.entries(plate.grams).map(([filament_id, grams]) => ({ filament_id, grams })), minutes: plate.minutes }
     : { filaments: product?.filaments ?? [], minutes: product?.print_minutes ?? 0 };
   const platePieces = plate && product ? plateParts(plate, partsOf(product)) : null;
-  const recipeGrams = (filamentId: string) => (recipe.filaments.find((use) => use.filament_id === filamentId)?.grams ?? 0) * pieces;
+  // A filament the product can use instead of another counts that one's grams.
+  const slotOf = (filamentId: string) =>
+    product?.filaments.find((use) => use.filament_id === filamentId || use.alternatives?.includes(filamentId))?.filament_id ?? filamentId;
+  const recipeGrams = (filamentId: string) => (recipe.filaments.find((use) => use.filament_id === slotOf(filamentId))?.grams ?? 0) * pieces;
   const recipeMinutes = recipe.minutes * pieces;
 
   function chooseProduct(next: string) {
@@ -214,7 +217,8 @@ function PrintForm({ job, onDone }: { job?: PrintJob; onDone: () => void }) {
       <fieldset className="flex flex-col gap-2 sm:col-span-2">
         <legend className="mb-1 text-sm font-semibold">Filamento consumido</legend>
         {rows.map((row, index) => (
-          <div key={index} className="flex items-end gap-2">
+          <div key={index} className="flex flex-col gap-1">
+          <div className="flex items-end gap-2">
             <label className="label flex-1">
               Filamento
               <select className="input" value={row.filament_id} onChange={(event) => setRow(index, { filament_id: event.target.value })}>
@@ -241,6 +245,27 @@ function PrintForm({ job, onDone }: { job?: PrintJob; onDone: () => void }) {
             <button type="button" className="btn" aria-label="Quitar filamento" onClick={() => setRows(rows.filter((_, position) => position !== index))}>
               ✕
             </button>
+          </div>
+          {(() => {
+            // The product's alternatives for this filament (another brand, the pink version…): one tap to use one.
+            const others = filamentOptions(slotOf(row.filament_id), product?.filaments, filaments).filter((filament) => filament.id !== row.filament_id);
+            if (!row.filament_id || !others.length) return null;
+            return (
+              <p className="flex flex-wrap items-center gap-1 text-xs text-muted">
+                Usar en su lugar:
+                {others.map((filament) => (
+                  <button
+                    key={filament.id}
+                    type="button"
+                    className="rounded-full border border-line px-2 py-0.5 hover:border-brand hover:text-brand"
+                    onClick={() => setRow(index, { filament_id: filament.id })}
+                  >
+                    {filamentName(filament)} · quedan {weight(filament.stock_g, filament.kind === "resin")}
+                  </button>
+                ))}
+              </p>
+            );
+          })()}
           </div>
         ))}
         <button type="button" className="btn self-start" onClick={() => setRows([...rows, { filament_id: "", grams: "" }])}>

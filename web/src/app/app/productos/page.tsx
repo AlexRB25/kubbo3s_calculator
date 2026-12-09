@@ -15,6 +15,8 @@ import {
   channelFees,
   channelPct,
   costDetailLines,
+  costPerGram,
+  filamentOptions,
   materialUnitCost,
   overheadPerPiece,
   processesCost,
@@ -185,6 +187,72 @@ function DetailLines({ lines }: { lines: DetailLine[] }) {
   ));
 }
 
+/**
+ * The filaments a slot can be swapped for (another brand when one runs out, the pink version…), which of them is
+ * cheapest, and that the cost takes the dearest so the price covers any.
+ */
+function FilamentAlternatives({
+  filamentId,
+  alternatives,
+  onChange,
+  choices,
+  taken,
+  filaments,
+  one,
+}: {
+  filamentId: string;
+  alternatives: string[];
+  onChange: (list: string[]) => void;
+  choices: Filament[];
+  taken: string[];
+  filaments: Filament[];
+  one: string;
+}) {
+  const options = filamentOptions(filamentId, [{ filament_id: filamentId, grams: 0, alternatives }], filaments);
+  const byPrice = [...options].sort((a, b) => costPerGram(a) - costPerGram(b));
+  const cheapest = byPrice[0];
+  const dearest = byPrice[byPrice.length - 1];
+  const unit = (filament: Filament) => `${money(costPerGram(filament))}/${filament.kind === "resin" ? "ml" : "g"}`;
+  return (
+    <div className="ml-7 flex flex-col gap-1">
+      {alternatives.map((altId, position) => {
+        const alt = filaments.find((item) => item.id === altId);
+        return (
+          <div key={position} className="flex items-center gap-2">
+            <span className="w-4 text-center text-xs text-muted">o</span>
+            <Swatch colors={alt ? filamentColors(alt) : []} glow={alt?.glow} className="size-4 shrink-0 rounded-full border border-line" />
+            <FilamentPicker
+              filaments={choices}
+              value={altId}
+              taken={[...taken, ...alternatives.filter((_, other) => other !== position)]}
+              label={`Alternativa ${position + 1}`}
+              onChange={(id) => onChange(alternatives.map((item, other) => (other === position ? id : item)))}
+            />
+            <button type="button" className="btn" aria-label="Quitar alternativa" onClick={() => onChange(alternatives.filter((_, other) => other !== position))}>
+              ✕
+            </button>
+          </div>
+        );
+      })}
+      <button type="button" className="self-start text-xs text-brand hover:underline" onClick={() => onChange([...alternatives, ""])}>
+        + o con otro {one} (otra marca o color)
+      </button>
+      {options.length > 1 && cheapest && dearest && (
+        <p className="text-xs text-muted">
+          {costPerGram(cheapest) < costPerGram(dearest) - 1e-9 ? (
+            <>
+              Te sale mejor <span className="text-money">{filamentName(cheapest)}</span> ({unit(cheapest)}). El costo se calcula con el más caro,{" "}
+              {filamentName(dearest)} ({unit(dearest)}), para que tu precio alcance con cualquiera.
+            </>
+          ) : (
+            <>Todos cuestan lo mismo ({unit(dearest)}).</>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ProductForm({ product, onDone }: { product?: Product; onDone: () => void }) {
   const { session } = useSession();
   const { filaments, printers, channels, profile, packaging, materials, carriers, shop, postProcesses } = useData();
@@ -233,6 +301,10 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
     : { one: "filamento", many: "filamentos", amount: "gramos", page: "/app/filamento", title: "Filamento" };
   // Filaments the product uses; each plate says how many grams of each it takes.
   const [used, setUsed] = useState<string[]>(product?.filaments.length ? product.filaments.map((use) => use.filament_id) : [""]);
+  // Filaments each one can be swapped for (another brand, the pink version…): the cost takes the dearest.
+  const [alts, setAlts] = useState<Record<string, string[]>>(() =>
+    Object.fromEntries((product?.filaments ?? []).flatMap((use) => (use.alternatives?.length ? [[use.filament_id, use.alternatives]] : []))),
+  );
   // Printer models the product prints on (each keyed by its first printer), shown as tabs.
   const models = modelsOf(printers);
   const idsOfModel = (modelId: string) => models.find((group) => group.id === modelId)?.ids ?? [modelId];
@@ -297,6 +369,12 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
       })),
     ),
   );
+  // The filaments used with their alternatives (only real ones, not the slot itself).
+  const altUses = usedIds.map((id) => {
+    const alternatives = [...new Set((alts[id] ?? []).filter((alt) => alt && alt !== id && !missing(alt)))];
+    return { filament_id: id, grams: 0, ...(alternatives.length ? { alternatives } : {}) };
+  });
+  const alternativesOf = (id: string) => altUses.find((use) => use.filament_id === id)?.alternatives;
   // Chosen filaments that no plate weighs: they add nothing to the cost.
   const unweighed = savedPlates.length
     ? usedIds.flatMap((id) => (savedPlates.some((plate) => (plate.grams[id] ?? 0) > 0) ? [] : filaments.filter((item) => item.id === id)))
@@ -313,7 +391,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
 
   // React Compiler memoizes this: the search only runs again when plates, pieces or costs change.
   const combos = plateCombos(
-    { plates: savedPlates, parts, extra_cost: added, filaments: [], printer_ids: [], print_minutes: 0 },
+    { plates: savedPlates, parts, extra_cost: added, filaments: altUses, printer_ids: [], print_minutes: 0 },
     filaments,
     printers,
     kwhPrice,
@@ -325,14 +403,17 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
   const made = dearest?.cost ?? { filament: 0, electricity: 0, machine: 0, extra: added, total: added };
   const cost = { ...made, overhead: share, total: made.total + share };
   // What the filament, electricity and wear are made of (grams, hours, watts, prices).
-  const details = dearest ? costDetailLines(dearest.detail, kwhPrice) : null;
+  const details = dearest ? costDetailLines(dearest.detail, kwhPrice, altUses, filaments) : null;
 
   const draft = {
     parts,
     plates: savedPlates,
     printer_ids: printerIds.flatMap(idsOfModel),
     // What falls on one product in the dearest way, for screens that do not know about plates.
-    filaments: (dearest?.filaments ?? []).map((use) => ({ filament_id: use.filament_id, grams: Math.round(use.grams * 100) / 100 })),
+    filaments: (dearest?.filaments ?? []).map((use) => {
+      const alternatives = alternativesOf(use.filament_id);
+      return { filament_id: use.filament_id, grams: Math.round(use.grams * 100) / 100, ...(alternatives ? { alternatives } : {}) };
+    }),
     print_minutes: Math.round(dearest?.minutes ?? 0),
     extra_cost: extra,
     materials: savedSupplies,
@@ -741,7 +822,8 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
           {used.map((filamentId, index) => {
             const filament = filaments.find((item) => item.id === filamentId);
             return (
-              <div key={index} className="flex items-center gap-2">
+              <div key={index} className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
                 <Swatch colors={filament ? filamentColors(filament) : []} glow={filament?.glow} className="size-5 shrink-0 rounded-full border border-line" />
                 <FilamentPicker
                   filaments={filament && !sameKind(filament) ? [...kindFilaments, filament] : kindFilaments}
@@ -750,6 +832,10 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                   label={`${material.title} ${index + 1}`}
                   onChange={(id) => {
                     setUsed(used.map((item, position) => (position === index ? id : item)));
+                    if (filamentId && alts[filamentId]) {
+                      const { [filamentId]: moved, ...rest } = alts;
+                      setAlts({ ...rest, [id]: moved.filter((alt) => alt !== id) });
+                    }
                     // Replacing a deleted filament keeps the grams typed for it in every plate.
                     if (filamentId && missing(filamentId))
                       setPlates(
@@ -768,6 +854,18 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                 <button type="button" className="btn" aria-label={`Quitar ${material.one}`} onClick={() => setUsed(used.filter((_, position) => position !== index))}>
                   ✕
                 </button>
+              </div>
+              {filamentId && !missing(filamentId) && (
+                <FilamentAlternatives
+                  filamentId={filamentId}
+                  alternatives={alts[filamentId] ?? []}
+                  onChange={(list) => setAlts({ ...alts, [filamentId]: list })}
+                  choices={kindFilaments}
+                  taken={used}
+                  filaments={filaments}
+                  one={material.one}
+                />
+              )}
               </div>
             );
           })}
@@ -1000,8 +1098,8 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                                   className="inline-block size-3 shrink-0 rounded-full border border-line"
                                 />
                                 <span className="truncate">
-                                  {filament ? filament.color || filamentName(filament) : <span className="text-bad">⚠ Filamento borrado</span>} (
-                                  {filament?.kind === "resin" ? "ml" : "g"})
+                                  {filament ? filament.color || filamentName(filament) : <span className="text-bad">⚠ Filamento borrado</span>}
+                                  {alternativesOf(id)?.length ? ` o ${alternativesOf(id)!.length} más` : ""} ({filament?.kind === "resin" ? "ml" : "g"})
                                 </span>
                               </span>
                               <input

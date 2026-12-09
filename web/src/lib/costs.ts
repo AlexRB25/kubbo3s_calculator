@@ -186,6 +186,7 @@ function choose(options: Option[], parts: Part[], extra: number, dearer: boolean
 
 /** The dearest and the cheapest way to print the product from its plates (null when they cannot complete it). */
 export function plateCombos(product: Recipe, filaments: Filament[], printers: Printer[], kwhPrice: number, waste: WasteRule[] = []) {
+  filaments = pricedFilaments(filaments, product.filaments);
   const parts = partsOf(product);
   const options = optionsOf(product, filaments, printers, kwhPrice, waste);
   const missing = parts.filter((part) => !options.some((option) => (option.pieces[part.id] ?? 0) > 0));
@@ -212,6 +213,7 @@ export function productCost(
   overhead = 0,
   postProcesses: PostProcess[] = [],
 ): CostBreakdown {
+  filaments = pricedFilaments(filaments, product.filaments);
   const supplies = suppliesCost(product.materials, materials);
   const processes = processesCost(product.processes, postProcesses);
   const withSupplies = (cost: CostBreakdown): CostBreakdown => ({
@@ -235,6 +237,7 @@ export function productCost(
  * cost takes their average).
  */
 export function costDetail(product: Recipe, filaments: Filament[], printers: Printer[], kwhPrice: number, waste: WasteRule[] = []): CostDetail {
+  filaments = pricedFilaments(filaments, product.filaments);
   if (product.plates?.length) {
     const combo = choose(optionsOf(product, filaments, printers, kwhPrice, waste), partsOf(product), product.extra_cost, true, filaments, kwhPrice);
     if (combo) return combo.detail;
@@ -254,12 +257,17 @@ const printerLabel = (printer: Printer) => `${printer.brand ?? ''} ${printer.mod
  * The lines under Filamento, Luz and Desgaste: "PLA Oro Bambu: 150 g + 7.5 g de merma × $0.35/g", "Bambu Lab A1:
  * 2 h 30 min × 120 W × $3.20/kWh", "Bambu Lab A1: 2 h 30 min × $0.76/h".
  */
-export function costDetailLines(detail: CostDetail, kwhPrice: number) {
+export function costDetailLines(detail: CostDetail, kwhPrice: number, uses?: FilamentUse[], all: Filament[] = []) {
   return {
     filament: detail.filaments.map(({ filament, base, grams, cost }): DetailLine => {
       const resin = isResin(filament);
       const extra = grams - base > 0.05 ? ` + ${weight(grams - base, resin)} de merma` : '';
-      return { label: `${filamentName(filament)}: ${weight(base, resin)}${extra} × ${money(costPerGram(filament))}/${unitOf(filament)}`, value: money(cost) };
+      const options = filamentOptions(filament.id, uses, all);
+      const name =
+        options.length > 1
+          ? `${options.map((option) => filamentName(option)).join(' o ')} (con el más caro)`
+          : filamentName(filament);
+      return { label: `${name}: ${weight(base, resin)}${extra} × ${money(costPerGram(filament))}/${unitOf(filament)}`, value: money(cost) };
     }),
     electricity: detail.printers.map(({ printer, minutes, electricity }): DetailLine => ({
       label: `${printerLabel(printer)}: ${duration(minutes)} × ${Number(printer.power_watts) || 0} W × ${money(kwhPrice)}/kWh`,
@@ -560,6 +568,26 @@ export function packagingName(packaging: Packaging) {
 /** What a gram of a filament costs: from its purchases, or the reference per kg while it has none. */
 export function costPerGram(filament: Pick<Filament, 'avg_cost_per_g' | 'cost_per_kg'>) {
   return filament.avg_cost_per_g > 0 ? Number(filament.avg_cost_per_g) : filament.cost_per_kg / 1000;
+}
+
+/** A filament and the ones the product can use instead of it (as found in the workshop), in that order. */
+export function filamentOptions(id: string, uses: FilamentUse[] | undefined, filaments: Filament[]) {
+  const ids = [id, ...(uses?.find((use) => use.filament_id === id)?.alternatives ?? [])];
+  return [...new Set(ids)].flatMap((option) => filaments.filter((item) => item.id === option));
+}
+
+/**
+ * The workshop's filaments with each one the product uses priced as the dearest of it and its alternatives, so the
+ * cost and the prices cover whichever is used.
+ */
+export function pricedFilaments(filaments: Filament[], uses: FilamentUse[] | undefined): Filament[] {
+  if (!uses?.some((use) => use.alternatives?.length)) return filaments;
+  return filaments.map((filament) => {
+    const options = filamentOptions(filament.id, uses, filaments);
+    if (options.length < 2) return filament;
+    const dearest = Math.max(...options.map(costPerGram));
+    return dearest > costPerGram(filament) + 1e-9 ? { ...filament, avg_cost_per_g: dearest } : filament;
+  });
 }
 
 /** A resin: its amounts are ml and its price is per litre. */

@@ -17,7 +17,7 @@ export default function ProductScreen() {
 
   const cost = productCost(product, filaments, printers, profile?.kwh_price ?? 0, materials, profile?.waste_rules, overheadPerPiece(profile), postProcesses);
   const kwhPrice = profile?.kwh_price ?? 0;
-  const details = costDetailLines(costDetail(product, filaments, printers, kwhPrice, profile?.waste_rules), kwhPrice);
+  const details = costDetailLines(costDetail(product, filaments, printers, kwhPrice, profile?.waste_rules), kwhPrice, product.filaments, filaments);
   const machines = printers.filter((printer) => product.printer_ids.includes(printer.id));
   const box = packaging.find((item) => item.id === product.packaging_id);
   const levels = priceLevels(profile, product);

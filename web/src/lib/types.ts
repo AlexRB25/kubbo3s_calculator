@@ -290,7 +290,11 @@ export type CatalogPackaging = {
   sort: number;
 };
 
-export type FilamentUse = { filament_id: string; grams: number };
+/**
+ * Grams of a filament one product takes. `alternatives`: other filaments it can be printed with instead (another brand,
+ * or the pink version); the cost takes the dearest of them, so the price covers any.
+ */
+export type FilamentUse = { filament_id: string; grams: number; alternatives?: string[] };
 
 /** How many units of a supply (LED, bulb, screw…) one product takes. */
 export type MaterialUse = { material_id: string; quantity: number };

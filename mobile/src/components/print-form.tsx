@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { Button, Chips, confirmDelete, ErrorText, Field, Heading, Muted, Row, Screen, Select } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
-import { filamentName } from '@/lib/costs';
+import { filamentName, filamentOptions } from '@/lib/costs';
 import { duration, num, weight } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import type { PrintJob, PrintStatus, Product } from '@/lib/types';
@@ -47,8 +47,11 @@ export function PrintForm({ job, productId: initialProduct }: { job?: PrintJob; 
 
   const pieces = Math.max(Math.round(num(quantity)), 0);
   const recipe = { filaments: product?.filaments ?? [], minutes: product?.print_minutes ?? 0 };
+  // A filament the product can use instead of another counts that one's grams.
+  const slotOf = (filamentId: string | null) =>
+    recipe.filaments.find((use) => use.filament_id === filamentId || (filamentId && use.alternatives?.includes(filamentId)))?.filament_id ?? filamentId;
   const recipeGrams = (filamentId: string | null) =>
-    (recipe.filaments.find((use) => use.filament_id === filamentId)?.grams ?? 0) * pieces;
+    (recipe.filaments.find((use) => use.filament_id === slotOf(filamentId))?.grams ?? 0) * pieces;
   const recipeMinutes = recipe.minutes * pieces;
 
   function chooseProduct(next: string | null) {
@@ -120,8 +123,13 @@ export function PrintForm({ job, productId: initialProduct }: { job?: PrintJob; 
       <Heading>Filamento consumido</Heading>
       {rows.map((row, index) => {
         const filament = filaments.find((item) => item.id === row.filament_id);
+        // The product's alternatives for this filament (another brand, the pink version…): one tap to use one.
+        const others = row.filament_id
+          ? filamentOptions(slotOf(row.filament_id) ?? '', recipe.filaments, filaments).filter((item) => item.id !== row.filament_id)
+          : [];
         return (
-          <Row key={index} style={{ alignItems: 'flex-start' }}>
+          <View key={index}>
+          <Row style={{ alignItems: 'flex-start' }}>
             <Select
               style={{ flex: 2 }}
               label="Filamento"
@@ -147,6 +155,15 @@ export function PrintForm({ job, productId: initialProduct }: { job?: PrintJob; 
               <Ionicons name="close-circle" size={22} color={Colors.textSecondary} />
             </Pressable>
           </Row>
+          {others.length > 0 && (
+            <Chips
+              label="Usar en su lugar"
+              options={others.map((item) => ({ value: item.id, label: `${filamentName(item)} · quedan ${weight(item.stock_g, item.kind === 'resin')}` }))}
+              value=""
+              onChange={(filament_id) => setRow(index, { filament_id })}
+            />
+          )}
+          </View>
         );
       })}
       <Button variant="secondary" icon="add" label="Agregar otro filamento" onPress={() => setRows([...rows, { filament_id: null, grams: '' }])} />

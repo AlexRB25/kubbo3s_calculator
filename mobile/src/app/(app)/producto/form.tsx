@@ -26,6 +26,7 @@ import {
   costDetail,
   costDetailLines,
   costPerGram,
+  filamentOptions,
   filamentName,
   LEVEL_LABEL,
   levelOf,
@@ -58,11 +59,12 @@ import {
   readSlice,
 } from "@/lib/slice";
 import { imageUrl, supabase, uploadProductImage } from "@/lib/supabase";
-import type { Printer, Product } from "@/lib/types";
+import type { Filament, Printer, Product } from "@/lib/types";
 import { useData, useSave } from "@/store/data";
 import { useSession } from "@/store/session";
 
-type RecipeRow = { filament_id: string | null; grams: string };
+/** `alternatives`: filaments it can be swapped for (another brand, the pink version…); the cost takes the dearest. */
+type RecipeRow = { filament_id: string | null; grams: string; alternatives?: string[] };
 
 /** Tabs of the product form. */
 const SECTIONS = [
@@ -160,6 +162,7 @@ export default function ProductFormScreen() {
     product?.filaments.map((use) => ({
       filament_id: use.filament_id,
       grams: String(use.grams),
+      ...(use.alternatives?.length ? { alternatives: use.alternatives } : {}),
     })) ?? [{ filament_id: null, grams: "" }],
   );
   const [printerIds, setPrinterIds] = useState<string[]>(
@@ -281,11 +284,19 @@ export default function ProductFormScreen() {
         extra_cost: num(extraCost),
       }
     : {
-        filaments: recipe.flatMap((row) =>
-          row.filament_id && num(row.grams) > 0
-            ? [{ filament_id: row.filament_id, grams: num(row.grams) }]
-            : [],
-        ),
+        filaments: recipe.flatMap((row) => {
+          if (!row.filament_id || num(row.grams) <= 0) return [];
+          const alternatives = [...new Set(row.alternatives ?? [])].filter(
+            (id) => id !== row.filament_id && filaments.some((item) => item.id === id),
+          );
+          return [
+            {
+              filament_id: row.filament_id,
+              grams: num(row.grams),
+              ...(alternatives.length ? { alternatives } : {}),
+            },
+          ];
+        }),
         printer_ids: printerIds,
         print_minutes: Math.round(num(hours) * 60 + num(minutes)),
         plates: [],
@@ -305,6 +316,8 @@ export default function ProductFormScreen() {
   const details = costDetailLines(
     costDetail(draft, filaments, printers, profile?.kwh_price ?? 0, profile?.waste_rules),
     profile?.kwh_price ?? 0,
+    draft.filaments,
+    filaments,
   );
 
   // What the last sliced file said, shown under the recipe so the user can check the matches.
@@ -757,7 +770,8 @@ export default function ProductFormScreen() {
               </Card>
             )}
             {recipe.map((row, index) => (
-              <Row key={index} style={{ alignItems: "flex-end" }}>
+              <View key={index}>
+              <Row style={{ alignItems: "flex-end" }}>
                 <Select
                   style={{ flex: 2 }}
                   label={row.filament_id ? (resinMade ? "Resina" : "Filamento") : "⚠ Falta elegir"}
@@ -795,6 +809,20 @@ export default function ProductFormScreen() {
                   />
                 </Pressable>
               </Row>
+              {row.filament_id && (
+                <RecipeAlternatives
+                  filamentId={row.filament_id}
+                  alternatives={row.alternatives ?? []}
+                  onChange={(alternatives) => setRow(index, { alternatives })}
+                  choices={kindFilaments.filter(
+                    (filament) =>
+                      filament.id !== row.filament_id &&
+                      !recipe.some((other) => other.filament_id === filament.id),
+                  )}
+                  filaments={filaments}
+                />
+              )}
+              </View>
             ))}
             {recipe.some(
               (row) => !filaments.some((item) => item.id === row.filament_id),
@@ -1283,3 +1311,57 @@ const styles = themed(() =>
     },
   }),
 );
+
+/**
+ * The filaments a recipe line can be swapped for (another brand when one runs out, the pink version…), which is cheapest,
+ * and that the cost takes the dearest so the price covers any.
+ */
+function RecipeAlternatives({
+  filamentId,
+  alternatives,
+  onChange,
+  choices,
+  filaments,
+}: {
+  filamentId: string;
+  alternatives: string[];
+  onChange: (list: string[]) => void;
+  choices: Filament[];
+  filaments: Filament[];
+}) {
+  const options = filamentOptions(filamentId, [{ filament_id: filamentId, grams: 0, alternatives }], filaments);
+  const byPrice = [...options].sort((a, b) => costPerGram(a) - costPerGram(b));
+  const unit = (filament: Filament) => `${money(costPerGram(filament))}/${isResin(filament) ? "ml" : "g"}`;
+  const free = choices.filter((filament) => !alternatives.includes(filament.id));
+  return (
+    <View style={{ paddingLeft: Spacing.three, gap: Spacing.one }}>
+      {alternatives.length > 0 && (
+        <Chips
+          label="O también (toca para quitar)"
+          options={alternatives.flatMap((id) => {
+            const filament = filaments.find((item) => item.id === id);
+            return filament ? [{ value: id, label: `${filamentName(filament)} ✕` }] : [];
+          })}
+          value=""
+          onChange={(id) => onChange(alternatives.filter((item) => item !== id))}
+        />
+      )}
+      {free.length > 0 && (
+        <Select
+          label="+ O con otro (otra marca o color)"
+          placeholder="Elegir alternativa…"
+          value={null}
+          onChange={(id) => id && onChange([...alternatives, id])}
+          options={free.map((filament) => ({ value: filament.id, label: filamentName(filament), hint: unit(filament) }))}
+        />
+      )}
+      {byPrice.length > 1 && (
+        <Muted style={{ fontSize: 12 }}>
+          {costPerGram(byPrice[0]) < costPerGram(byPrice[byPrice.length - 1]) - 1e-9
+            ? `Te sale mejor ${filamentName(byPrice[0])} (${unit(byPrice[0])}). El costo se calcula con el más caro, ${filamentName(byPrice[byPrice.length - 1])} (${unit(byPrice[byPrice.length - 1])}), para que tu precio alcance con cualquiera.`
+            : `Todos cuestan lo mismo (${unit(byPrice[0])}).`}
+        </Muted>
+      )}
+    </View>
+  );
+}
