@@ -79,6 +79,36 @@ export function SliceImport({ filaments, printers, onApply }: { filaments: Filam
     if (file) read(file);
   }
 
+  // Downloads a sliced file dropped as a link (the K-odi catalog on this PC serves it) and reads it like a file.
+  async function fromLink(link: string) {
+    let url: URL;
+    try {
+      url = new URL(link);
+    } catch {
+      return setError("Eso no es un archivo. Arrastra el archivo desde la carpeta o desde el catálogo.");
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`No se pudo bajar el archivo (${response.status}). ¿Sigue abierto K-odi?`);
+      const header = response.headers.get("Content-Disposition") ?? "";
+      const fromHeader = /filename\*=UTF-8''([^;]+)/i.exec(header)?.[1];
+      const fromPath = (url.searchParams.get("r") ?? url.pathname).split(/[\\/]/).pop() ?? "";
+      const name = decodeURIComponent(fromHeader ?? "") || fromPath || "archivo.gcode.3mf";
+      const blob = await response.blob();
+      setBusy(false);
+      await read(new File([blob], name));
+    } catch (reason) {
+      setError(
+        reason instanceof TypeError
+          ? "El navegador no dejó bajar el archivo del catálogo. Reinicia K-odi y, si Chrome pregunta por acceso a la red local, dale Permitir."
+          : (reason as Error).message,
+      );
+      setBusy(false);
+    }
+  }
+
   async function read(file: File) {
     if (!/\.(3mf|gcode|gco|bgcode)$/i.test(file.name) && !isResinFile(file.name)) {
       setError("Suelta un 3MF laminado, un G-code (.gcode, .gco, .bgcode) o un archivo de resina (.ctb, .goo, .pwmx, .sl1).");
@@ -157,7 +187,8 @@ export function SliceImport({ filaments, printers, onApply }: { filaments: Filam
     <div
       className={`flex flex-col gap-2 rounded-lg border border-dashed p-3 transition-colors ${dropping ? "border-2 border-brand bg-brand/15" : "border-brand/50 bg-brand/5"}`}
       onDragOver={(event) => {
-        if (busy || !event.dataTransfer.types.includes("Files")) return;
+        const types = event.dataTransfer.types;
+        if (busy || !(types.includes("Files") || types.includes("text/uri-list"))) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
         setDropping(true);
@@ -168,8 +199,12 @@ export function SliceImport({ filaments, printers, onApply }: { filaments: Filam
       onDrop={(event) => {
         event.preventDefault();
         setDropping(false);
+        if (busy) return;
         const file = event.dataTransfer.files[0];
-        if (file && !busy) read(file);
+        if (file) return void read(file);
+        // A G-code dragged from the K-odi catalog (another browser window) comes as a link, not a file.
+        const link = event.dataTransfer.getData("text/uri-list").split(/\r?\n/).find((line) => line && !line.startsWith("#"));
+        if (link) fromLink(link);
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
