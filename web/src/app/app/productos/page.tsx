@@ -64,7 +64,7 @@ type Section = (typeof SECTIONS)[number][0];
 
 /** A piece as typed. */
 /** `volume`: mm³ of one piece, from the sliced file (shares the plate's cost by size). */
-type PartRow = { id: string; name: string; needed: string; volume?: number };
+type PartRow = { id: string; name: string; needed: string; volume?: number; preview?: string };
 
 /** A plate as typed: hours, minutes, grams and pieces stay text while editing. */
 type PlateRow = { name: string; hours: string; minutes: string; grams: Record<string, string>; parts: Record<string, string> };
@@ -86,7 +86,13 @@ const volumeLabel = (mm3: number) => (mm3 >= 1000 ? `${Math.round(mm3 / 100) / 1
 
 function partRowsOf(product: Product | undefined): PartRow[] {
   if (!product?.parts?.length) return [{ id: "pieza", name: "", needed: "1" }];
-  return product.parts.map((part) => ({ id: part.id, name: part.name, needed: String(part.needed), ...(part.volume ? { volume: part.volume } : {}) }));
+  return product.parts.map((part) => ({
+    id: part.id,
+    name: part.name,
+    needed: String(part.needed),
+    ...(part.volume ? { volume: part.volume } : {}),
+    ...(part.preview ? { preview: part.preview } : {}),
+  }));
 }
 
 /** A printer's model as shown to the user ("Bambu Lab A1"), without the device id. */
@@ -185,6 +191,20 @@ function DetailLines({ lines }: { lines: DetailLine[] }) {
       <span className="tabular-nums">{line.value}</span>
     </p>
   ));
+}
+
+/** A small picture of a piece, from its sliced file; an empty box when it has none yet. */
+function PiecePicture({ src, size }: { src?: string; size: string }) {
+  return (
+    <span className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-raised`}>
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a small data URL, nothing for next/image to optimize
+        <img src={src} alt="" className="size-full object-contain" />
+      ) : (
+        <span className="text-[10px] text-muted">?</span>
+      )}
+    </span>
+  );
 }
 
 /**
@@ -352,6 +372,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
     name: row.name.trim() || (partRows.length === 1 ? "Pieza" : `Pieza ${index + 1}`),
     needed: Math.max(1, Math.round(num(row.needed))),
     ...(row.volume ? { volume: row.volume } : {}),
+    ...(row.preview ? { preview: row.preview } : {}),
   }));
   const usedIds = [...new Set(used.filter(Boolean))];
   // A slot without a filament, or with one that was deleted from Filamento: its grams cost nothing.
@@ -448,10 +469,11 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
       const same = pieceRows.find((row) => row.name.trim().toLowerCase() === part.name.toLowerCase());
       const blank = pieceRows.length === 1 && !pieceRows[0].name.trim() ? pieceRows[0] : null;
       // The file's volume of the piece shares each plate's cost by size.
-      const volume = part.volume ? { volume: part.volume } : {};
+      // And its picture, to tell it apart.
+      const volume = { ...(part.volume ? { volume: part.volume } : {}), ...(part.preview ? { preview: part.preview } : {}) };
       if (same) {
         idOf[part.name] = same.id;
-        if (part.volume) pieceRows = pieceRows.map((row) => (row.id === same.id ? { ...row, ...volume } : row));
+        if (part.volume || part.preview) pieceRows = pieceRows.map((row) => (row.id === same.id ? { ...row, ...volume } : row));
       } else if (blank) {
         idOf[part.name] = blank.id;
         pieceRows = [{ ...blank, name: part.name, needed: String(part.needed), ...volume }];
@@ -485,8 +507,14 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
     const keptUsed = switching ? used.filter((id) => isResin(filaments.find((item) => item.id === id)) === fileResin) : used;
     if (switching) setResinMade(fileResin);
     const current = (keptPlates[printerId] ?? []).filter((plate) => plate.hours || plate.minutes || Object.values(plate.grams).some((grams) => num(grams) > 0));
+    // A plate already there (same time and grams) is not added again: importing the same file twice only brings
+    // the pieces' pictures and volumes.
+    const sameAs = (a: PlateRow, b: PlateRow) =>
+      num(a.hours) * 60 + num(a.minutes) === num(b.hours) * 60 + num(b.minutes) &&
+      Object.entries(b.grams).every(([id, grams]) => Math.abs(num(a.grams[id] ?? "") - num(grams)) < 0.05);
+    const fresh = rows.filter((row) => !current.some((plate) => sameAs(plate, row)));
     // Numbered after the plates the printer already had.
-    const numbered = [...current, ...rows].map((plate, index) =>
+    const numbered = [...current, ...fresh].map((plate, index) =>
       current.length && /^Placa \d+$/.test(plate.name) ? { ...plate, name: `Placa ${index + 1}` } : plate,
     );
     setPlates({ ...keptPlates, [printerId]: numbered });
@@ -748,8 +776,15 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
             De qué piezas se compone y cuántas lleva cada producto. Si es de una sola pieza, déjalo así. Al importar el archivo laminado se lee el volumen
             de cada pieza: el costo de una placa se reparte por tamaño (una pieza grande paga más que una chica).
           </p>
+          {partRows.length > 1 && partRows.some((row) => !row.preview) && (
+            <p className="text-xs text-muted">
+              Para ver la foto de cada pieza, importa otra vez su archivo laminado (.3mf de Bambu Studio u OrcaSlicer) en la placa: no se repiten las placas
+              que ya tienes, solo se agregan las fotos y el volumen.
+            </p>
+          )}
           {partRows.map((row, index) => (
             <div key={row.id} className="flex items-end gap-2">
+              {partRows.length > 1 && <PiecePicture src={row.preview} size="size-11" />}
               <label className="label flex-1">
                 Pieza
                 <input
@@ -1074,7 +1109,10 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                         <p className="col-span-2 text-xs font-semibold text-muted sm:col-span-4">Piezas que salen en esta placa</p>
                         {parts.map((part) => (
                           <label key={part.id} className="label">
-                            <span className="truncate">{part.name}</span>
+                            <span className="flex items-center gap-1">
+                              {part.preview && <PiecePicture src={part.preview} size="size-6" />}
+                              <span className="truncate">{part.name}</span>
+                            </span>
                             <input
                               className="input"
                               type="number"

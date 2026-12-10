@@ -40,8 +40,14 @@ async function cutOut(top: ImageData, pick: ImageData, id: number): Promise<stri
       out.data.set(top.data.subarray(from, from + 4), to);
     }
   }
-  const canvas = new OffscreenCanvas(w, h);
-  canvas.getContext("2d")!.putImageData(out, 0, 0);
+  const full = new OffscreenCanvas(w, h);
+  full.getContext("2d")!.putImageData(out, 0, 0);
+  // At most 96 px a side: the picture is saved with the product, so it stays a few KB.
+  const scale = Math.min(1, 96 / Math.max(w, h));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(full, 0, 0, canvas.width, canvas.height);
   const blob = await canvas.convertToBlob({ type: "image/png" });
   return await new Promise((resolve) => {
     const reader = new FileReader();

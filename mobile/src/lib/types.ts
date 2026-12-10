@@ -305,7 +305,8 @@ export type PostProcess = { id: string; name: string; cost_per_hour: number; not
 
 /** A piece the product is made of, and how many of it one product takes. */
 /** `volume`: mm³ of one piece, read from the sliced file; a plate's cost is shared among its pieces by it. */
-export type Part = { id: string; name: string; needed: number; volume?: number };
+/** `preview`: a small picture of the piece (PNG data URL) cut out of the sliced file, to tell pieces apart. */
+export type Part = { id: string; name: string; needed: number; volume?: number; preview?: string };
 
 /**
  * One build plate on one printer: its time, the grams of each filament the product uses (0 if it

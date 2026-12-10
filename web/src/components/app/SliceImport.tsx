@@ -28,7 +28,8 @@ export type SliceImportResult = {
   printerId: string;
   plates: ImportedPlate[];
   /** `volume`: mm³ of one of the piece, when the file says (to share a plate's cost by size). */
-  parts: { name: string; needed: number; volume?: number }[];
+  /** `preview`: a small picture of the piece cut out of the slicer's plate (PNG data URL), to tell pieces apart. */
+  parts: { name: string; needed: number; volume?: number; preview?: string }[];
   thumbnail: File | null;
   /** The product's size suggested by the pieces (mm: length, width, height): built, and disassembled in a box. */
   sizes?: { assembled: [number, number, number] | null; packed: [number, number, number] | null };
@@ -116,8 +117,9 @@ export function SliceImport({ filaments, printers, onApply }: { filaments: Filam
     for (const piece of review.pieces) {
       const name = nameOf(piece.key);
       const volume = pieceVolume(report.sizes, piece.key);
+      const preview = thumbs[piece.key];
       if (!parts.some((part) => part.name.toLowerCase() === name.toLowerCase()))
-        parts.push({ name, needed: Math.max(1, Math.round(Number(piece.needed) || 1)), ...(volume ? { volume } : {}) });
+        parts.push({ name, needed: Math.max(1, Math.round(Number(piece.needed) || 1)), ...(volume ? { volume } : {}), ...(preview ? { preview } : {}) });
     }
     const plates = report.plates.map((plate) => {
       const grams: Record<string, number> = {};
