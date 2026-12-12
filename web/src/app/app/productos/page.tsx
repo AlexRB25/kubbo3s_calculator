@@ -14,6 +14,8 @@ import { Empty, Line, Modal, PageHeader, Switch, TableCard } from "@/components/
 import {
   channelFees,
   channelPct,
+  resellerAt,
+  withReseller,
   costDetailLines,
   costPerGram,
   filamentOptions,
@@ -1595,7 +1597,12 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                         <p className="text-sm font-semibold text-white">Tu configuración de {channel.name}</p>
                         <p>
                           Comisión {Number(channel.commission_pct)}%{Number(channel.tax_pct ?? 0) ? ` · impuestos ${Number(channel.tax_pct)}%` : ""}
-                          {Number(channel.reseller_share ?? 0) ? ` · revendedores ${Number(channel.reseller_share)}%` : ""} · cuota fija {money(channel.fixed_fee)}
+                          {channel.reseller_tiers?.length
+                            ? ` · revendedores por precio (${channel.reseller_tiers.map((tier) => `${tier.pct}%`).join(" / ")})`
+                            : Number(channel.reseller_share ?? 0)
+                              ? ` · revendedores ${Number(channel.reseller_share)}%`
+                              : ""}{" "}
+                          · cuota fija {money(channel.fixed_fee)}
                         </p>
                         <p>
                           Ganancia {ownLevels ? "de este producto" : "de Ajustes"}: normal {levels.normal}%, descuento {levels.discount}%, mayoreo {levels.wholesale}% desde{" "}
@@ -1687,8 +1694,8 @@ export default function ProductsPage() {
   const shown = category ? products.filter((product) => product.categories?.includes(category)) : products;
   // A quick try, not saved: the prices with another resellers' % ("" = as each store has it).
   const [trialReseller, setTrialReseller] = useState("");
-  const resellersUsed = channels.some((channel) => Number(channel.reseller_share ?? 0) > 0);
-  const priced = trialReseller === "" ? channels : channels.map((channel) => ({ ...channel, reseller_share: Number(trialReseller) }));
+  const resellersUsed = channels.some((channel) => Number(channel.reseller_share ?? 0) > 0 || Boolean(channel.reseller_tiers?.length));
+  const priced = trialReseller === "" ? channels : channels.map((channel) => withReseller(channel, Number(trialReseller)));
 
   return (
     <>
@@ -1864,7 +1871,7 @@ export default function ProductsPage() {
                             );
                           })()}
                           <TipLine
-                            label={`Comisión e impuestos${channel.reseller_share ? ` + revendedor ${channel.reseller_share}%` : ""} (${channelPct(channel).toFixed(1)}%)`}
+                            label={`Comisión e impuestos${resellerAt(channel, at) ? ` + revendedor ${resellerAt(channel, at)}%` : ""} (${channelPct(channel, at).toFixed(1)}%)`}
                             value={`− ${money(channelFees(channel, at))}`}
                           />
                           {quotes.length > 0 ? (

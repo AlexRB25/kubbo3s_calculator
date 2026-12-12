@@ -132,7 +132,7 @@ export default function SettingsScreen() {
       <ErrorText>{error}</ErrorText>
       <Button label="Guardar" onPress={submit} loading={busy} />
 
-      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}`} />
+      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}-${JSON.stringify(profile?.reseller_tiers ?? null)}`} />
     </Screen>
   );
 }

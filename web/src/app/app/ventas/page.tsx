@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Empty, Line, Modal, PageHeader, TableCard } from "@/components/app/ui";
-import { channelFees, LEVEL_LABEL, levelOf, levelPrices, overheadPerPiece, priceLevels, productCost, shippingFor, shippingQuotes, withoutReseller } from "@/lib/costs";
+import { channelFees, resellerAt, LEVEL_LABEL, levelOf, levelPrices, overheadPerPiece, priceLevels, productCost, shippingFor, shippingQuotes, withoutReseller } from "@/lib/costs";
 import { useData, useSave } from "@/lib/data";
 import { day, money, num } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
@@ -36,7 +36,7 @@ function SaleForm({ onDone }: { onDone: () => void }) {
   const unitPrice = num(price);
   // Positive: sold below the list price; negative: above it.
   const discount = listPrice > 0 && price !== "" ? listPrice - unitPrice : 0;
-  const resellerShare = Number(channel?.reseller_share ?? 0);
+  const resellerShare = channel ? resellerAt(channel, unitPrice) : 0;
   const autoFees = channelFees(channel && !byReseller ? withoutReseller(channel) : channel, unitPrice, pieces);
   const totalFees = fees === "" ? autoFees : num(fees);
   const shipped = delivery === "shipped";

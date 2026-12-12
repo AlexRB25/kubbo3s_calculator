@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { ProductThumb } from '@/components/product-thumb';
 import { Button, Card, DetailLines, Empty, Heading, Line, Muted, Row, Screen } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
-import { channelFees, costDetail, costDetailLines, packagingName, overheadPerPiece, priceLevels, productCost, shippingFor, suggestedPrice, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
+import { channelFees, costDetail, resellerAt, costDetailLines, packagingName, overheadPerPiece, priceLevels, productCost, shippingFor, suggestedPrice, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
 import { levelsLine } from '@/lib/levels';
 import { money } from '@/lib/format';
 import { useData } from '@/store/data';
@@ -106,7 +106,7 @@ export default function ProductScreen() {
         return (
           <Card key={channel.id}>
             <Line strong label={channel.name} value={money(price)} />
-            <Line label={`Comisión (${channel.commission_pct}%${channel.tax_pct ? ` + ${channel.tax_pct}% imp.` : ''}${channel.reseller_share ? ` + ${channel.reseller_share}% revendedor` : ''}${channel.fixed_fee ? ` + ${money(channel.fixed_fee)}` : ''})`} value={`− ${money(channelFees(channel, price))}`} />
+            <Line label={`Comisión (${channel.commission_pct}%${channel.tax_pct ? ` + ${channel.tax_pct}% imp.` : ''}${resellerAt(channel, price) ? ` + ${resellerAt(channel, price)}% revendedor` : ''}${channel.fixed_fee ? ` + ${money(channel.fixed_fee)}` : ''})`} value={`− ${money(channelFees(channel, price))}`} />
             <Line label="Costo de la pieza" value={`− ${money(cost.total)}`} />
             {profitLine('Ganancia sin envío', withoutShipping)}
             <Line label="Envío del canal" value={`− ${money(channel.shipping_cost)}`} />

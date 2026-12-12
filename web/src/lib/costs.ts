@@ -1,6 +1,6 @@
 import { boxGrams } from './box-fit';
 import { duration, money, weight } from './format';
-import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product } from './types';
+import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product, ResellerTier } from './types';
 
 export type CostBreakdown = {
   filament: number;
@@ -312,30 +312,88 @@ export function processesCost(uses: ProcessUse[] | undefined, processes: PostPro
   }, 0);
 }
 
-/** What a channel takes from the price, in %: commission, taxes and the resellers' % (from Ajustes). */
-export function channelPct(channel: Channel) {
-  return Number(channel.commission_pct) + Number(channel.tax_pct ?? 0) + Number(channel.reseller_share ?? 0);
+/**
+ * What a channel takes from the price, in %: commission, taxes and the resellers' % (from Ajustes). With resellers by
+ * price range, pass the price to get that range's %; without it the channel's flat `reseller_share` is used.
+ */
+export function channelPct(channel: Channel, price?: number) {
+  const reseller = price != null ? resellerAt(channel, price) : Number(channel.reseller_share ?? 0);
+  return Number(channel.commission_pct) + Number(channel.tax_pct ?? 0) + reseller;
 }
 
+type ResellerProfile = { reseller_pct?: number; reseller_by_channel?: boolean; reseller_tiers?: ResellerTier[] | null } | null | undefined;
+
 /** The resellers' % for a channel: the workshop's one, or the store's own when set per store. */
-export function resellerPct(profile: { reseller_pct?: number; reseller_by_channel?: boolean } | null | undefined, channel: Pick<Channel, 'reseller_pct'>) {
+export function resellerPct(profile: ResellerProfile, channel: Pick<Channel, 'reseller_pct'>) {
   return Number((profile?.reseller_by_channel ? channel.reseller_pct : profile?.reseller_pct) ?? 0);
 }
 
+/** The ranges sorted by their top price, the open one ("en adelante") last; empty when they are not in use. */
+export function cleanTiers(tiers: ResellerTier[] | null | undefined): ResellerTier[] {
+  const valid = (tiers ?? []).filter((tier) => Number.isFinite(Number(tier.pct)) && (tier.up_to == null || Number(tier.up_to) > 0));
+  const closed = valid.filter((tier) => tier.up_to != null).sort((a, b) => Number(a.up_to) - Number(b.up_to));
+  const open = valid.filter((tier) => tier.up_to == null).slice(0, 1);
+  return [...closed, ...open].map((tier) => ({ up_to: tier.up_to == null ? null : Number(tier.up_to), pct: Number(tier.pct) }));
+}
+
+/** The resellers' % for a sale price: the range it falls in (up to and including its top), or the flat %. */
+export function resellerAt(channel: Pick<Channel, 'reseller_share' | 'reseller_tiers'>, price: number) {
+  const tiers = channel.reseller_tiers ?? [];
+  if (!tiers.length) return Number(channel.reseller_share ?? 0);
+  const tier = tiers.find((item) => item.up_to == null || price <= item.up_to + 0.004) ?? tiers[tiers.length - 1];
+  return tier.pct;
+}
+
+/** "de $100.01 a $500" / "hasta $100" / "de $1,000.01 en adelante" for the range at `index`. */
+export function tierRange(tiers: ResellerTier[], index: number) {
+  const top = tiers[index]?.up_to;
+  const bottom = index > 0 ? tiers[index - 1].up_to : null;
+  if (bottom == null) return top == null ? 'cualquier precio' : `hasta ${money(top)}`;
+  return top == null ? `más de ${money(bottom)}` : `más de ${money(bottom)} y hasta ${money(top)}`;
+}
+
 /** The channels with the resellers' % that applies to each (done when the data loads). */
-export function withResellers<T extends Channel>(channels: T[], profile: { reseller_pct?: number; reseller_by_channel?: boolean } | null | undefined): T[] {
-  return channels.map((channel) => ({ ...channel, reseller_share: resellerPct(profile, channel) }));
+export function withResellers<T extends Channel>(channels: T[], profile: ResellerProfile): T[] {
+  const tiers = profile?.reseller_by_channel ? [] : cleanTiers(profile?.reseller_tiers);
+  return channels.map((channel) => ({ ...channel, reseller_share: resellerPct(profile, channel), reseller_tiers: tiers.length ? tiers : undefined }));
+}
+
+/** The channel with one fixed resellers' % (a quick try, or a direct sale with 0). */
+export function withReseller(channel: Channel, pct: number): Channel {
+  return { ...channel, reseller_share: pct, reseller_tiers: undefined };
 }
 
 /** The channel without the resellers' %: a sale made directly. */
 export function withoutReseller(channel: Channel): Channel {
-  return { ...channel, reseller_share: 0 };
+  return withReseller(channel, 0);
+}
+
+/** The channel with the resellers' % of the range `price` falls in, fixed. */
+function atPrice(channel: Channel, price: number): Channel {
+  return channel.reseller_tiers?.length ? withReseller(channel, resellerAt(channel, price)) : channel;
+}
+
+/**
+ * A suggested price when the resellers' % depends on the price: worked out with each range's %, from the cheapest
+ * range up, keeping the first one whose price falls inside it. When the price would fall below the range (the cheaper
+ * range's % made it too dear), the range's lowest price is used: it is the cheapest price that still leaves the profit.
+ */
+function byTier(channel: Channel, solve: (channel: Channel) => number) {
+  const tiers = channel.reseller_tiers ?? [];
+  if (!tiers.length) return solve(channel);
+  let bottom = 0;
+  for (const tier of tiers) {
+    const price = solve(withReseller(channel, tier.pct));
+    if (price > 0 && (tier.up_to == null || price <= tier.up_to + 0.004)) return Math.max(price, bottom);
+    bottom = (tier.up_to ?? 0) + 0.01;
+  }
+  return solve(withReseller(channel, tiers[tiers.length - 1].pct));
 }
 
 /** Commission and taxes that go out of a sale in the channel (shipping is counted apart). */
 export function channelFees(channel: Channel | undefined, unitPrice: number, quantity = 1) {
   if (!channel) return 0;
-  return quantity * ((unitPrice * channelPct(channel)) / 100 + channel.fixed_fee);
+  return quantity * ((unitPrice * channelPct(channel, unitPrice)) / 100 + channel.fixed_fee);
 }
 
 /**
@@ -401,7 +459,8 @@ export function shippingFor(channel: Channel, carriers: Carrier[], productGrams:
  * shipping and what the channel takes of it (commission and taxes) — the profit is not asked of the
  * shipping. When the carrier charges by the price range it is worked out a few times until it settles.
  */
-export function suggestedPriceWithShipping(cost: number, channel: Channel, markupPct: number, shippingAt: (price: number) => number) {
+export function suggestedPriceWithShipping(cost: number, channel: Channel, markupPct: number, shippingAt: (price: number) => number): number {
+  if (channel.reseller_tiers?.length) return byTier(channel, (fixed) => suggestedPriceWithShipping(cost, fixed, markupPct, shippingAt));
   const plain = suggestedPrice(cost, channel, markupPct);
   const profit = (cost * markupPct) / 100;
   const kept = 1 - channelPct(channel) / 100;
@@ -427,7 +486,8 @@ export function unitProfit(price: number, cost: number, channel: Channel, shippi
  * channel's commission, taxes and fixed fee, and `shipping` are paid: a piece that costs 50 at
  * 100 % leaves 50 of profit. 0 when the channel takes everything.
  */
-export function suggestedPrice(cost: number, channel: Channel, markupPct: number, shipping = 0) {
+export function suggestedPrice(cost: number, channel: Channel, markupPct: number, shipping = 0): number {
+  if (channel.reseller_tiers?.length) return byTier(channel, (fixed) => suggestedPrice(cost, fixed, markupPct, shipping));
   const kept = 1 - channelPct(channel) / 100;
   if (kept <= 0.01) return 0;
   return (cost * (1 + markupPct / 100) + channel.fixed_fee + shipping) / kept;
@@ -441,7 +501,11 @@ export type BuildLine = { label: string; hint: string; value: number };
  * suggested price worked out: (cost + profit + shipping + fee) ÷ (1 − the store's %), since the store's % is taken from
  * the final price, not from the cost.
  */
-export function priceBuildUp(price: number, cost: number, channel: Channel, shipping: number, markupPct?: number) {
+export function priceBuildUp(price: number, cost: number, rawChannel: Channel, shipping: number, markupPct?: number) {
+  // With resellers by price range, the range this price falls in.
+  const tiers = rawChannel.reseller_tiers ?? [];
+  const channel = atPrice(rawChannel, price);
+  const tierIndex = tiers.findIndex((tier) => tier.up_to == null || price <= tier.up_to + 0.004);
   const ofPrice = (pct: number) => (price * pct) / 100;
   const commission = Number(channel.commission_pct) || 0;
   const tax = Number(channel.tax_pct ?? 0) || 0;
@@ -465,7 +529,12 @@ export function priceBuildUp(price: number, cost: number, channel: Channel, ship
   if (fee > 0) lines.push({ label: 'Cuota fija por venta', hint: channel.name, value: fee });
   if (commission) lines.push({ label: `Comisión ${pctLabel(commission)}`, hint: `del precio: ${money(price)} × ${pctLabel(commission)}`, value: ofPrice(commission) });
   if (tax) lines.push({ label: `Impuestos ${pctLabel(tax)}`, hint: `del precio: ${money(price)} × ${pctLabel(tax)}`, value: ofPrice(tax) });
-  if (reseller) lines.push({ label: `Revendedores ${pctLabel(reseller)}`, hint: `del precio: ${money(price)} × ${pctLabel(reseller)}`, value: ofPrice(reseller) });
+  if (reseller)
+    lines.push({
+      label: `Revendedores ${pctLabel(reseller)}`,
+      hint: `del precio: ${money(price)} × ${pctLabel(reseller)}${tierIndex >= 0 ? ` (precio ${tierRange(tiers, tierIndex)})` : ''}`,
+      value: ofPrice(reseller),
+    });
   const base = cost + profit + shipping + fee;
   const kept = 1 - pct / 100;
   // Who takes each % of the price: the store, the government, the resellers.
@@ -525,7 +594,8 @@ export function levelPrices(cost: number, channel: Channel, levels: PriceLevels,
  * The lowest price from `from` up that leaves `profit` once the product, the channel's cut and the shipping at that
  * price are paid.
  */
-function priceLeaving(profit: number, cost: number, channel: Channel, shippingAt: (price: number) => number, from: number) {
+function priceLeaving(profit: number, cost: number, channel: Channel, shippingAt: (price: number) => number, from: number): number {
+  if (channel.reseller_tiers?.length) return byTier(channel, (fixed) => priceLeaving(profit, cost, fixed, shippingAt, from));
   const kept = 1 - channelPct(channel) / 100;
   if (kept <= 0.01) return 0;
   const priceFor = (shipping: number) => (cost + channel.fixed_fee + shipping + profit) / kept;

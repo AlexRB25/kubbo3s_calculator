@@ -3,6 +3,9 @@ import type { Currency } from './currency';
 
 // Rows as they come from Supabase (see supabase/schema.sql).
 
+/** One range of the resellers' % by sale price: up to `up_to` (null = and up) they take `pct` %. */
+export type ResellerTier = { up_to: number | null; pct: number };
+
 export type Profile = {
   id: string;
   email: string;
@@ -14,6 +17,8 @@ export type Profile = {
   /** % for resellers added to the final price: the same for every store, or per store when reseller_by_channel. */
   reseller_pct?: number;
   reseller_by_channel?: boolean;
+  /** Resellers' % by sale price (when not per store): up to `up_to` pesos they take `pct`; the last range has no top. */
+  reseller_tiers?: ResellerTier[] | null;
   /** Old single margin (% of the price); kept in step for older app versions. Prices use price_levels. */
   margin_pct: number;
   /** How much to earn by level, as % of the production cost. */
@@ -245,6 +250,8 @@ export type Channel = {
   reseller_pct?: number;
   /** The resellers' % that applies to this channel (filled when loading, from Ajustes); prices count it like a commission. */
   reseller_share?: number;
+  /** The resellers' ranges by price that apply to this channel (filled when loading); then reseller_share is not used. */
+  reseller_tiers?: ResellerTier[];
 };
 
 export type PackagingKind = 'box' | 'envelope' | 'bag' | 'other';

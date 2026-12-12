@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { Button, Card, Chips, ErrorText, Field, Line, Muted, Row, Screen, Select } from '@/components/ui';
-import { channelFees, overheadPerPiece, productCost, shippingQuotes, withoutReseller } from '@/lib/costs';
+import { channelFees, resellerAt, overheadPerPiece, productCost, shippingQuotes, withoutReseller } from '@/lib/costs';
 import { money, num } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { useData, useSave } from '@/store/data';
@@ -34,7 +34,7 @@ export default function NewSaleScreen() {
   // What it really sold for; the channel price is only a reference to tell the discount.
   const unitPrice = num(price);
   const discount = listPrice > 0 && price !== '' ? listPrice - unitPrice : 0;
-  const resellerShare = Number(channel?.reseller_share ?? 0);
+  const resellerShare = channel ? resellerAt(channel, unitPrice) : 0;
   const byReseller = seller === 'reseller' && resellerShare > 0;
   const autoFees = channelFees(channel && !byReseller ? withoutReseller(channel) : channel, unitPrice, pieces);
   const totalFees = fees === '' ? autoFees : num(fees);

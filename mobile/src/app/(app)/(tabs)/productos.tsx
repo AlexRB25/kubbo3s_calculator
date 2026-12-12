@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { ProductThumb } from '@/components/product-thumb';
 import { Button, Chips, Empty, Field, ListItem, Muted, Screen } from '@/components/ui';
-import { overheadPerPiece, priceLevels, productCost, shippingFor, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
+import { overheadPerPiece, withReseller, priceLevels, productCost, shippingFor, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
 import { money } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { useData } from '@/store/data';
@@ -13,8 +13,8 @@ export default function ProductsScreen() {
   const [query, setQuery] = useState('');
   // A quick try, not saved: the prices with another resellers' % ("" = as each store has it).
   const [trialReseller, setTrialReseller] = useState('');
-  const resellersUsed = channels.some((channel) => Number(channel.reseller_share ?? 0) > 0);
-  const priced = trialReseller === '' ? channels : channels.map((channel) => ({ ...channel, reseller_share: Number(trialReseller) }));
+  const resellersUsed = channels.some((channel) => Number(channel.reseller_share ?? 0) > 0 || Boolean(channel.reseller_tiers?.length));
+  const priced = trialReseller === '' ? channels : channels.map((channel) => withReseller(channel, Number(trialReseller)));
   const needle = query.trim().toLowerCase();
   const visible = needle
     ? products.filter((product) => `${product.name} ${product.sku}`.toLowerCase().includes(needle))

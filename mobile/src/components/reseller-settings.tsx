@@ -1,9 +1,22 @@
 import { useState } from 'react';
+import { View } from 'react-native';
 
 import { Button, Card, Chips, ErrorText, Field, Heading, Muted } from '@/components/ui';
 import { field, money, num } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
+import { cleanTiers, tierRange } from '@/lib/costs';
+import type { ResellerTier } from '@/lib/types';
 import { useData, useSave } from '@/store/data';
+
+type TierRow = { upTo: string; pct: string };
+/** Example ranges, to start from when there are none saved. */
+const START_TIERS: ResellerTier[] = [
+  { up_to: 100, pct: 20 },
+  { up_to: 500, pct: 15 },
+  { up_to: 1000, pct: 10 },
+  { up_to: null, pct: 5 },
+];
+const rowsOf = (tiers: ResellerTier[]): TierRow[] => tiers.map((tier) => ({ upTo: tier.up_to == null ? '' : String(tier.up_to), pct: String(tier.pct) }));
 
 /** What a $100 price becomes with the resellers' % on top, so the workshop keeps the same. */
 const example = (pct: number) => (pct > 0 && pct < 90 ? 100 / (1 - pct / 100) : 100);
@@ -16,21 +29,40 @@ export function ResellerSettings() {
   const { profile, channels } = useData();
   const { busy, error, setError, save } = useSave();
   const [general, setGeneral] = useState(field(profile?.reseller_pct));
-  const [mode, setMode] = useState<'all' | 'store'>(profile?.reseller_by_channel ? 'store' : 'all');
+  const saved = cleanTiers(profile?.reseller_tiers);
+  const [mode, setMode] = useState<'all' | 'store' | 'price'>(profile?.reseller_by_channel ? 'store' : saved.length ? 'price' : 'all');
+  const [rows, setRows] = useState<TierRow[]>(() => rowsOf(saved.length ? saved : START_TIERS));
   const [perChannel, setPerChannel] = useState<Record<string, string>>(() => Object.fromEntries(channels.map((channel) => [channel.id, field(channel.reseller_pct)])));
   const [done, setDone] = useState(false);
   if (!profile || profile.reseller_pct === undefined) return null;
   const byChannel = mode === 'store';
+  // The ranges as typed: every row but the last has a top price; the last one is "en adelante".
+  const tiers: ResellerTier[] = rows.map((row, index) => ({ up_to: index === rows.length - 1 ? null : num(row.upTo), pct: num(row.pct) }));
+  const tiersReady = profile.reseller_tiers !== undefined;
+
+  function setRow(index: number, change: Partial<TierRow>) {
+    setRows(rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
+  }
 
   function submit() {
     setDone(false);
-    const values = byChannel ? channels.map((channel) => num(perChannel[channel.id] ?? '')) : [num(general)];
+    const values = byChannel ? channels.map((channel) => num(perChannel[channel.id] ?? '')) : mode === 'price' ? tiers.map((tier) => tier.pct) : [num(general)];
     if (values.some((pct) => !(pct >= 0 && pct < 90))) return setError('El % de revendedor va de 0 a 89.');
+    if (mode === 'price') {
+      if (!tiersReady) return setError('Falta correr el SQL «revendedores por precio» en Supabase.');
+      const tops = tiers.slice(0, -1).map((tier) => Number(tier.up_to));
+      if (tops.some((top, index) => !(top > 0) || (index > 0 && top <= tops[index - 1])))
+        return setError('Cada rango debe terminar en un precio mayor que el anterior.');
+    }
     save(
       async () => {
         const first = await supabase
           .from('profiles')
-          .update({ reseller_pct: byChannel ? profile!.reseller_pct : num(general), reseller_by_channel: byChannel })
+          .update({
+            reseller_pct: byChannel ? profile!.reseller_pct : mode === 'price' ? tiers[0].pct : num(general),
+            reseller_by_channel: byChannel,
+            ...(tiersReady ? { reseller_tiers: mode === 'price' ? tiers : null } : {}),
+          })
           .eq('id', profile!.id);
         if (first.error || !byChannel) return first;
         for (const channel of channels) {
@@ -50,12 +82,53 @@ export function ResellerSettings() {
       <Chips
         options={[
           { value: 'all', label: 'Igual en todas las tiendas' },
+          { value: 'price', label: 'Según el precio' },
           { value: 'store', label: 'Distinto por tienda' },
         ]}
         value={mode}
         onChange={setMode}
       />
-      {!byChannel ? (
+      {mode === 'price' ? (
+        <>
+          <Muted>El revendedor se lleva un % según el precio de venta: más en lo barato, menos en lo caro. Cada precio sugerido usa el % de su rango y te deja la misma ganancia.</Muted>
+          {!tiersReady && <ErrorText>Falta correr el SQL «revendedores por precio» en Supabase para poder guardarlo.</ErrorText>}
+          {rows.map((row, index) => {
+            const last = index === rows.length - 1;
+            const from = index === 0 ? 'Desde $0' : `Más de ${money(num(rows[index - 1].upTo))}`;
+            return (
+              <View key={index} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                {last ? (
+                  <Muted style={{ flex: 1, paddingBottom: 14 }}>{`${from} en adelante`}</Muted>
+                ) : (
+                  <Field style={{ flex: 1 }} label={`${from}, hasta`} unit="$" numeric value={row.upTo} onChangeText={(text) => setRow(index, { upTo: text })} />
+                )}
+                <Field style={{ width: 90 }} label="Se lleva" unit="%" numeric value={row.pct} onChangeText={(text) => setRow(index, { pct: text })} />
+                {rows.length > 1 && (
+                  <Button
+                    variant="secondary"
+                    label="✕"
+                    onPress={() => setRows(rows.filter((_, at) => at !== index).map((item, at, list) => (at === list.length - 1 ? { ...item, upTo: '' } : item)))}
+                  />
+                )}
+              </View>
+            );
+          })}
+          <Button
+            variant="secondary"
+            label="+ Agregar rango"
+            onPress={() => {
+              const tops = rows.slice(0, -1).map((row) => num(row.upTo));
+              const next = (tops.length ? tops[tops.length - 1] : 0) + 500;
+              setRows([...rows.slice(0, -1), { upTo: String(next), pct: rows[rows.length - 1].pct }, rows[rows.length - 1]]);
+            }}
+          />
+          <Muted>
+            {cleanTiers(tiers)
+              .map((tier, index, list) => `${tierRange(list, index)}: ${tier.pct}%`)
+              .join(' · ')}
+          </Muted>
+        </>
+      ) : !byChannel ? (
         <Field
           label="% para revendedores"
           unit="%"

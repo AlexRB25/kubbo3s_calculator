@@ -67,7 +67,7 @@ export default function SettingsPage() {
         />
       </div>
       <PriceLevelsSettings />
-      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}`} />
+      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}-${JSON.stringify(profile?.reseller_tiers ?? null)}`} />
       <OverheadCosts key={profile?.currency} />
       <WasteRules />
       <QuoteSettings />
