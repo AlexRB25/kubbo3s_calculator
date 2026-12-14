@@ -39,7 +39,7 @@ const FIELDS: FieldDef[] = [
 ];
 
 export default function SettingsPage() {
-  const { profile, shop } = useData();
+  const { profile, shop, channels } = useData();
   // Settings are the owner's: they set the costs and prices of the whole shop.
   if (shop && shop.role !== "owner") {
     return (
@@ -67,7 +67,7 @@ export default function SettingsPage() {
         />
       </div>
       <PriceLevelsSettings />
-      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}-${JSON.stringify(profile?.reseller_tiers ?? null)}`} />
+      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}-${JSON.stringify(profile?.reseller_tiers ?? null)}-${channels.map((channel) => `${channel.reseller_mode}${channel.reseller_pct}`).join()}`} />
       <OverheadCosts key={profile?.currency} />
       <WasteRules />
       <QuoteSettings />

@@ -1,6 +1,6 @@
 import { boxGrams } from './box-fit';
 import { duration, money, weight } from './format';
-import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product, ResellerTier } from './types';
+import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product, ResellerMode, ResellerTier } from './types';
 
 export type CostBreakdown = {
   filament: number;
@@ -323,9 +323,18 @@ export function channelPct(channel: Channel, price?: number) {
 
 type ResellerProfile = { reseller_pct?: number; reseller_by_channel?: boolean; reseller_tiers?: ResellerTier[] | null } | null | undefined;
 
-/** The resellers' % for a channel: the workshop's one, or the store's own when set per store. */
-export function resellerPct(profile: ResellerProfile, channel: Pick<Channel, 'reseller_pct'>) {
-  return Number((profile?.reseller_by_channel ? channel.reseller_pct : profile?.reseller_pct) ?? 0);
+/**
+ * How a store counts resellers: like the workshop's general setting (one % or ranges by price), with its own %, or
+ * none (direct sales). Stores saved before there was a choice follow the old "distinto por tienda" switch.
+ */
+export function resellerMode(profile: ResellerProfile, channel: Pick<Channel, 'reseller_mode'>): ResellerMode {
+  return channel.reseller_mode ?? (profile?.reseller_by_channel ? 'own' : 'general');
+}
+
+/** The flat resellers' % for a channel: the workshop's one, the store's own, or 0 when the store has none. */
+export function resellerPct(profile: ResellerProfile, channel: Pick<Channel, 'reseller_pct' | 'reseller_mode'>) {
+  const mode = resellerMode(profile, channel);
+  return mode === 'off' ? 0 : Number((mode === 'own' ? channel.reseller_pct : profile?.reseller_pct) ?? 0);
 }
 
 /** The ranges sorted by their top price, the open one ("en adelante") last; empty when they are not in use. */
@@ -354,8 +363,12 @@ export function tierRange(tiers: ResellerTier[], index: number) {
 
 /** The channels with the resellers' % that applies to each (done when the data loads). */
 export function withResellers<T extends Channel>(channels: T[], profile: ResellerProfile): T[] {
-  const tiers = profile?.reseller_by_channel ? [] : cleanTiers(profile?.reseller_tiers);
-  return channels.map((channel) => ({ ...channel, reseller_share: resellerPct(profile, channel), reseller_tiers: tiers.length ? tiers : undefined }));
+  const tiers = cleanTiers(profile?.reseller_tiers);
+  return channels.map((channel) => ({
+    ...channel,
+    reseller_share: resellerPct(profile, channel),
+    reseller_tiers: tiers.length && resellerMode(profile, channel) === 'general' ? tiers : undefined,
+  }));
 }
 
 /** The channel with one fixed resellers' % (a quick try, or a direct sale with 0). */

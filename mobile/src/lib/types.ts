@@ -6,6 +6,9 @@ import type { Currency } from './currency';
 /** One range of the resellers' % by sale price: up to `up_to` (null = and up) they take `pct` %. */
 export type ResellerTier = { up_to: number | null; pct: number };
 
+/** A store's resellers: like the general setting, its own %, or none (direct sales). */
+export type ResellerMode = 'general' | 'own' | 'off';
+
 export type Profile = {
   id: string;
   email: string;
@@ -246,6 +249,8 @@ export type Channel = {
   sort: number;
   /** Resellers' % of this store, used when the workshop sets one per store (profiles.reseller_by_channel). */
   reseller_pct?: number;
+  /** How this store counts resellers; null = as the old switch says (profiles.reseller_by_channel). */
+  reseller_mode?: ResellerMode | null;
   /** The resellers' % that applies to this channel (filled when loading, from Ajustes); prices count it like a commission. */
   reseller_share?: number;
   /** The resellers' ranges by price that apply to this channel (filled when loading); then reseller_share is not used. */

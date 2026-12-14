@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabase';
 import { useData, useSave } from '@/store/data';
 
 export default function SettingsScreen() {
-  const { profile } = useData();
+  const { profile, channels } = useData();
   const { busy, error, setError, save } = useSave();
 
   const [name, setName] = useState(profile?.name ?? '');
@@ -132,7 +132,7 @@ export default function SettingsScreen() {
       <ErrorText>{error}</ErrorText>
       <Button label="Guardar" onPress={submit} loading={busy} />
 
-      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}-${JSON.stringify(profile?.reseller_tiers ?? null)}`} />
+      <ResellerSettings key={`${profile?.reseller_pct}-${profile?.reseller_by_channel}-${JSON.stringify(profile?.reseller_tiers ?? null)}-${channels.map((channel) => `${channel.reseller_mode}${channel.reseller_pct}`).join()}`} />
     </Screen>
   );
 }

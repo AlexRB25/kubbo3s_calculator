@@ -3438,6 +3438,8 @@ alter table public.channels add column if not exists reseller_pct numeric(6,2) n
 -- Según el precio de venta: [{up_to, pct}], el último con up_to null («en adelante»); null = no se usa.
 alter table public.profiles add column if not exists reseller_tiers jsonb check (reseller_tiers is null or jsonb_typeof(reseller_tiers) = 'array');
 grant update (reseller_tiers) on public.profiles to authenticated;
+-- Cada tienda: como el general, su propio % o sin revendedores (venta directa); null = según reseller_by_channel.
+alter table public.channels add column if not exists reseller_mode text check (reseller_mode is null or reseller_mode in ('general', 'own', 'off'));
 -- Venta hecha por un revendedor: el % que se llevó (ya va sumado en fees).
 alter table public.sales add column if not exists reseller_pct numeric(6,2) not null default 0 check (reseller_pct >= 0 and reseller_pct < 100);
 
