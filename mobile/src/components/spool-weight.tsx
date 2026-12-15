@@ -83,6 +83,32 @@ export function SpoolWeight({ brand, onTare }: { brand: string; onTare: (grams: 
     onTare(num(grams));
   }
 
+  /** Puts or changes the photo of a saved spool, to tell it apart. */
+  async function setSpoolPhoto(spool: SpoolModel) {
+    if (!shop) return;
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7 });
+    if (result.canceled) return;
+    setBusy(true);
+    setError('');
+    const upload = await uploadProductImage(shop.shop_id, result.assets[0].uri, result.assets[0].mimeType);
+    if (upload.error) {
+      setBusy(false);
+      return setError(`No se pudo subir la foto: ${upload.error.message}`);
+    }
+    const { error: failed } = await supabase.from('spool_models').update({ image_url: upload.path }).eq('id', spool.id);
+    setBusy(false);
+    if (failed) return setError(failed.message);
+    await reload();
+  }
+
+  function spoolActions(spool: SpoolModel) {
+    Alert.alert(spool.name, '¿Qué quieres hacer con este carrete?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: spoolPhoto(spool) ? 'Cambiar foto' : 'Agregar foto', onPress: () => setSpoolPhoto(spool) },
+      { text: 'Borrar', style: 'destructive', onPress: () => removeSpool(spool) },
+    ]);
+  }
+
   function removeSpool(spool: SpoolModel) {
     Alert.alert('Borrar carrete', `¿Borrar «${spool.name}»?`, [
       { text: 'Cancelar', style: 'cancel' },
@@ -123,7 +149,7 @@ export function SpoolWeight({ brand, onTare }: { brand: string; onTare: (grams: 
       {on && (
         <>
           {spools.map((spool) => (
-            <Pressable key={spool.id} style={box(chosen === spool.id)} onPress={() => pick(spool.id)} onLongPress={() => removeSpool(spool)}>
+            <Pressable key={spool.id} style={box(chosen === spool.id)} onPress={() => pick(spool.id)} onLongPress={() => spoolActions(spool)}>
               {spoolPhoto(spool) ? (
                 <Image source={{ uri: spoolPhoto(spool)! }} style={{ width: 48, height: 48, borderRadius: 8, backgroundColor: '#fff' }} contentFit="contain" />
               ) : (
@@ -135,7 +161,7 @@ export function SpoolWeight({ brand, onTare }: { brand: string; onTare: (grams: 
               </View>
             </Pressable>
           ))}
-          {spools.length > 0 && <Muted>Mantén presionado un carrete para borrarlo.</Muted>}
+          {spools.length > 0 && <Muted>Mantén presionado un carrete para ponerle foto o borrarlo.</Muted>}
           <Pressable style={[box(chosen === 'manual'), { flexDirection: 'column', alignItems: 'stretch' }]} onPress={() => pick('manual')}>
             <Field
               label="Otro: lo que pesa el carrete (no se guarda)"

@@ -104,6 +104,22 @@ export function SpoolWeight({
     onTare(num(grams));
   }
 
+  /** Puts or changes the photo of a saved spool, to tell it apart. */
+  async function setSpoolPhoto(spool: SpoolModel, photo: File | undefined) {
+    if (!photo || !session) return;
+    setBusy(true);
+    setError("");
+    const upload = await uploadProductImage(shop?.shop_id ?? session.user.id, photo);
+    if (upload.error) {
+      setBusy(false);
+      return setError(`No se pudo subir la foto: ${upload.error.message}`);
+    }
+    const { error: failed } = await supabase().from("spool_models").update({ image_url: upload.path }).eq("id", spool.id);
+    setBusy(false);
+    if (failed) return setError(failed.message);
+    await reload();
+  }
+
   async function removeSpool(spool: SpoolModel) {
     if (!confirm(`¿Borrar el carrete «${spool.name}»?`)) return;
     const { error: failed } = await supabase()
@@ -144,6 +160,10 @@ export function SpoolWeight({
           </span>
         </span>
       </button>
+      <label className="btn cursor-pointer px-2 text-xs" title={spoolPhoto(spool) ? "Cambiar la foto" : "Agregar foto"}>
+        📷 {spoolPhoto(spool) ? "Cambiar foto" : "Agregar foto"}
+        <input type="file" accept="image/*" className="hidden" onChange={(event) => setSpoolPhoto(spool, event.target.files?.[0])} />
+      </label>
       <button
         type="button"
         className="btn px-2 text-xs"
@@ -183,14 +203,14 @@ export function SpoolWeight({
             </details>
           )}
           <div
-            className={`flex flex-wrap items-center gap-2 rounded-lg border p-2 text-sm ${chosen === "manual" ? "border-brand bg-brand/10" : "border-line"}`}
+            className={`flex items-center gap-2 rounded-lg border p-2 text-sm ${chosen === "manual" ? "border-brand bg-brand/10" : "border-line"}`}
           >
             <button
               type="button"
-              className="text-left"
+              className="flex-1 text-left"
               onClick={() => pick("manual")}
             >
-              Otro: escribo lo que pesa el carrete (no se guarda)
+              Otro peso de carrete <span className="block text-xs text-muted">lo escribes ahora, no se guarda</span>
             </button>
             <input
               className="input"
@@ -245,13 +265,18 @@ export function SpoolWeight({
                   g
                 </span>
               </div>
-              <input
-                type="file"
-                accept="image/*"
-                className="text-xs"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                aria-label="Foto del carrete"
-              />
+              <div className="flex items-center gap-3">
+                {file ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={URL.createObjectURL(file)} alt="" className="size-16 rounded-md bg-white object-contain" />
+                ) : (
+                  <span className="flex size-16 items-center justify-center rounded-md border border-dashed border-line text-xs text-muted">sin foto</span>
+                )}
+                <label className="btn cursor-pointer text-xs">
+                  📷 {file ? "Cambiar foto" : "Subir foto del carrete"}
+                  <input type="file" accept="image/*" className="hidden" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                </label>
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
