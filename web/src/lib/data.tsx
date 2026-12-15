@@ -6,7 +6,7 @@ import { isCurrency } from "./currency";
 import { rememberCurrency } from "./display-currency";
 import { setNumberFormat, setWorkshopCurrency } from "./format";
 import { supabase } from "./supabase";
-import type { Carrier, Client, Channel, Expense, Filament, Maintenance, Material, Packaging, PostProcess, PrintJob, Printer, Product, Profile, Quote, Sale, ShopInfo, Supplier, PrinterWear } from "./types";
+import type { Carrier, Client, Channel, Expense, Filament, Maintenance, Material, Packaging, PostProcess, SpoolModel, PrintJob, Printer, Product, Profile, Quote, Sale, ShopInfo, Supplier, PrinterWear } from "./types";
 
 // Web twin of mobile/src/store/data.tsx: same tables, same queries, same Supabase project.
 
@@ -34,6 +34,8 @@ type Tables = {
   clients: Client[];
   /** Post-processing jobs with their cost per hour (empty until the post_processes table exists). */
   postProcesses: PostProcess[];
+  /** Empty spools by brand with their weight (empty until the spool_models table exists). */
+  spoolModels: SpoolModel[];
 };
 
 type DataState = Tables & {
@@ -62,6 +64,7 @@ const EMPTY: Tables = {
   quotes: [],
   clients: [],
   postProcesses: [],
+  spoolModels: [],
 };
 
 /** History tables load their most recent rows; older ones stay in the database. */
@@ -83,7 +86,7 @@ async function fetchTables(userId: string): Promise<Loaded> {
   // schema) the user is the owner of their own shop.
   const mine = await db.rpc("my_shop");
   const shop: ShopInfo = mine.data ?? { shop_id: userId, role: "owner", shops: [], seats: null };
-  const [profile, suppliers, printers, filaments, channels, products, jobs, sales, maintenance, expenses, packaging, materials, wear, carriers, quotes, clients, postProcesses] = await Promise.all([
+  const [profile, suppliers, printers, filaments, channels, products, jobs, sales, maintenance, expenses, packaging, materials, wear, carriers, quotes, clients, postProcesses, spoolModels] = await Promise.all([
     db.from("profiles").select("*").eq("id", shop.shop_id).maybeSingle(),
     db.from("suppliers").select("*").order("name"),
     db.from("printers").select("*").order("name"),
@@ -105,6 +108,7 @@ async function fetchTables(userId: string): Promise<Loaded> {
     db.from("quotes").select("*").order("created_at", { ascending: false }).limit(HISTORY_LIMIT),
     db.from("clients").select("*").order("name"),
     db.from("post_processes").select("*").order("name"),
+    db.from("spool_models").select("*").order("brand").order("name"),
   ]);
 
   const failed = [profile, suppliers, printers, filaments, channels, products, jobs, sales, maintenance, expenses, packaging, materials, wear, carriers].find(
@@ -136,6 +140,7 @@ async function fetchTables(userId: string): Promise<Loaded> {
       quotes: quotes.error ? [] : (quotes.data ?? []),
       clients: clients.error ? [] : (clients.data ?? []),
       postProcesses: postProcesses.error ? [] : (postProcesses.data ?? []),
+      spoolModels: spoolModels.error ? [] : (spoolModels.data ?? []),
     },
   };
 }

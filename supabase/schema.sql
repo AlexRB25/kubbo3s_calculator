@@ -3626,3 +3626,29 @@ begin
 end $$;
 revoke all on function public.change_currency(text, text, numeric) from public, anon;
 grant execute on function public.change_currency(text, text, numeric) to authenticated;
+
+
+-- ───────────────────────── Carretes ─────────────────────────
+-- Carretes vacíos por marca (Arquear / Sumar filamento → «Lo pesé con carrete»): el usuario guarda el modelo
+-- de carrete de una marca con su peso y una foto de guía, y la calculadora descuenta ese peso solo.
+-- La foto va en el bucket «products» que ya existe (carpeta del taller). No borra nada.
+create table if not exists public.spool_models (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default public.current_shop() references auth.users (id) on delete cascade,
+  brand text not null default '' check (char_length(brand) <= 120),
+  name text not null check (char_length(trim(name)) between 1 and 120),
+  weight_g numeric(10,2) not null check (weight_g > 0 and weight_g < 5000),
+  image_url text,
+  created_at timestamptz not null default now()
+);
+create index if not exists spool_models_user_idx on public.spool_models (user_id, brand);
+
+alter table public.spool_models enable row level security;
+drop policy if exists own_rows on public.spool_models;
+create policy own_rows on public.spool_models for all to authenticated
+  using (user_id = (select public.current_shop())) with check (user_id = (select public.current_shop()));
+revoke all on public.spool_models from anon;
+grant select, insert, update, delete on public.spool_models to authenticated;
+drop trigger if exists guard_shop_role on public.spool_models;
+create trigger guard_shop_role before delete on public.spool_models
+  for each row execute function public.guard_shop_role('data');

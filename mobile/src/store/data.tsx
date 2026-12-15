@@ -15,6 +15,7 @@ import type {
   Material,
   Packaging,
   PostProcess,
+  SpoolModel,
   PrinterWear,
   PrintJob,
   Printer,
@@ -53,6 +54,8 @@ type Tables = {
   clients: Client[];
   /** Post-processing jobs with their cost per hour (empty until the post_processes table exists). */
   postProcesses: PostProcess[];
+  /** Empty spools by brand with their weight (empty until the spool_models table exists). */
+  spoolModels: SpoolModel[];
 };
 
 type DataState = Tables & {
@@ -81,6 +84,7 @@ const EMPTY: Tables = {
   quotes: [],
   clients: [],
   postProcesses: [],
+  spoolModels: [],
 };
 
 /** History tables load their most recent rows; older ones stay in the database. */
@@ -100,7 +104,7 @@ async function fetchTables(userId: string): Promise<Loaded> {
   // Every table is the active shop's (the database decides); without my_shop (older schema) it is their own.
   const mine = await supabase.rpc('my_shop');
   const shop: ShopInfo = mine.data ?? { shop_id: userId, role: 'owner', shops: [], seats: null };
-  const [profile, suppliers, printers, filaments, channels, products, jobs, sales, maintenance, expenses, packaging, materials, wear, carriers, quotes, clients, postProcesses] = await Promise.all([
+  const [profile, suppliers, printers, filaments, channels, products, jobs, sales, maintenance, expenses, packaging, materials, wear, carriers, quotes, clients, postProcesses, spoolModels] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', shop.shop_id).maybeSingle(),
     supabase.from('suppliers').select('*').order('name'),
     supabase.from('printers').select('*').order('name'),
@@ -122,6 +126,7 @@ async function fetchTables(userId: string): Promise<Loaded> {
     supabase.from('quotes').select('*').order('created_at', { ascending: false }).limit(HISTORY_LIMIT),
     supabase.from('clients').select('*').order('name'),
     supabase.from('post_processes').select('*').order('name'),
+    supabase.from('spool_models').select('*').order('brand').order('name'),
   ]);
 
   const failed = [profile, suppliers, printers, filaments, channels, products, jobs, sales, maintenance, expenses, packaging, materials, wear, carriers].find(
@@ -151,6 +156,7 @@ async function fetchTables(userId: string): Promise<Loaded> {
       quotes: quotes.error ? [] : (quotes.data ?? []),
       clients: clients.error ? [] : (clients.data ?? []),
       postProcesses: postProcesses.error ? [] : (postProcesses.data ?? []),
+      spoolModels: spoolModels.error ? [] : (spoolModels.data ?? []),
     },
   };
 }

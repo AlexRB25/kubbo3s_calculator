@@ -102,7 +102,12 @@ export default function FilamentFormScreen() {
       {filament ? (
         <Card>
           <Line label="En existencia" value={weight(filament.stock_g, resin)} strong />
-          <Muted>Sube con las compras y baja con las impresiones. Para corregirla, arquéala.</Muted>
+          <Muted>Sube con las compras y baja con las impresiones. Para corregirla, arquéala. Si te regalaron o ya tenías, agrégalo (no cambia tu costo).</Muted>
+          <Button
+            label="Agregar (regalo o ya lo tenía)"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/inventario/arqueo', params: { type: 'filament', id: filament.id, mode: 'add' } })}
+          />
           <Button
             label="Arquear"
             variant="secondary"

@@ -312,6 +312,9 @@ export type MaterialUse = { material_id: string; quantity: number };
 /** Minutes of a post-processing job (sanding, painting, gluing…) one product takes. */
 export type ProcessUse = { process_id: string; minutes: number };
 
+/** An empty spool of a brand with what it weighs, to take it off when filament is weighed on its spool. */
+export type SpoolModel = { id: string; brand: string; name: string; weight_g: number; image_url: string | null };
+
 /** A hand job done after printing, with what one hour of it costs. */
 export type PostProcess = { id: string; name: string; cost_per_hour: number; notes: string };
 

@@ -22,16 +22,27 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
   const resin = kind === "resin";
   const data = useData();
   const { suppliers } = data;
-  const filaments = data.filaments.filter((filament) => isResin(filament) === resin);
+  const filaments = data.filaments.filter(
+    (filament) => isResin(filament) === resin,
+  );
   const big = resin ? "L" : "kg";
   const [editing, setEditing] = useState<Filament | "new" | null>(null);
   const [buying, setBuying] = useState<Filament | "any" | null>(null);
+  // Agregar (gift, what was already there) uses the same dialog as Arquear, adding instead of counting.
+  const [addMode, setAddMode] = useState(false);
   const [counting, setCounting] = useState<Filament | null>(null);
   const [history, setHistory] = useState<Filament | null>(null);
   const [importing, setImporting] = useState(false);
 
-  const totalStock = filaments.reduce((total, filament) => total + Math.max(filament.stock_g, 0), 0);
-  const totalValue = filaments.reduce((total, filament) => total + Math.max(filament.stock_g, 0) * costPerGram(filament), 0);
+  const totalStock = filaments.reduce(
+    (total, filament) => total + Math.max(filament.stock_g, 0),
+    0,
+  );
+  const totalValue = filaments.reduce(
+    (total, filament) =>
+      total + Math.max(filament.stock_g, 0) * costPerGram(filament),
+    0,
+  );
   const current = editing === "new" ? undefined : (editing ?? undefined);
 
   return (
@@ -81,48 +92,99 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
                   <tr key={filament.id}>
                     <td>
                       <span className="flex items-center gap-3">
-                        <Swatch colors={filamentColors(filament)} glow={filament.glow} className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-line">
+                        <Swatch
+                          colors={filamentColors(filament)}
+                          glow={filament.glow}
+                          className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-line"
+                        >
                           {filament.image_url && (
                             // eslint-disable-next-line @next/next/no-img-element -- public photo of the spool
-                            <img src={filament.image_url} alt="" className="absolute inset-0 size-full object-cover" />
+                            <img
+                              src={filament.image_url}
+                              alt=""
+                              className="absolute inset-0 size-full object-cover"
+                            />
                           )}
                         </Swatch>
                         <span>
                           {filamentName(filament)}
                           <span className="flex items-center gap-1 text-xs text-muted">
-                            <Swatch colors={filamentColors(filament)} glow={filament.glow} className="inline-block size-3 shrink-0 rounded-full border border-line" />
+                            <Swatch
+                              colors={filamentColors(filament)}
+                              glow={filament.glow}
+                              className="inline-block size-3 shrink-0 rounded-full border border-line"
+                            />
                             {filament.color || "Sin nombre de color"}
                           </span>
                         </span>
                       </span>
                     </td>
-                    <td className="text-muted">{suppliers.find((supplier) => supplier.id === filament.supplier_id)?.name ?? "—"}</td>
-                    <td className="num text-muted">{filament.cost_per_kg > 0 ? `${money(filament.cost_per_kg)} / ${big}` : "—"}</td>
+                    <td className="text-muted">
+                      {suppliers.find(
+                        (supplier) => supplier.id === filament.supplier_id,
+                      )?.name ?? "—"}
+                    </td>
+                    <td className="num text-muted">
+                      {filament.cost_per_kg > 0
+                        ? `${money(filament.cost_per_kg)} / ${big}`
+                        : "—"}
+                    </td>
                     <td className="num">
                       {filament.avg_cost_per_g > 0 ? (
                         <>
-                          {preciseMoney(filament.avg_cost_per_g)} / {unitOf(filament)}
+                          {preciseMoney(filament.avg_cost_per_g)} /{" "}
+                          {unitOf(filament)}
                           <span className="block text-xs text-muted">
-                            {money(filament.avg_cost_per_g * 1000)} / {big} · de tus compras
+                            {money(filament.avg_cost_per_g * 1000)} / {big} · de
+                            tus compras
                           </span>
                         </>
                       ) : (
                         <span className="text-muted">Sin compras</span>
                       )}
                     </td>
-                    <td className={`num font-semibold ${filament.stock_g <= filament.low_stock_g ? "text-bad" : ""}`}>{weight(filament.stock_g, resin)}</td>
+                    <td
+                      className={`num font-semibold ${filament.stock_g <= filament.low_stock_g ? "text-bad" : ""}`}
+                    >
+                      {weight(filament.stock_g, resin)}
+                    </td>
                     <td className="num">
                       <div className="flex justify-end gap-2">
-                        <button className="btn" onClick={() => setBuying(filament)}>
+                        <button
+                          className="btn"
+                          onClick={() => setBuying(filament)}
+                        >
                           Comprar
                         </button>
-                        <button className="btn" onClick={() => setCounting(filament)}>
+                        <button
+                          className="btn"
+                          title="Regalo o algo que ya tenías: se suma sin ser compra"
+                          onClick={() => {
+                            setAddMode(true);
+                            setCounting(filament);
+                          }}
+                        >
+                          Agregar
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            setAddMode(false);
+                            setCounting(filament);
+                          }}
+                        >
                           Arquear
                         </button>
-                        <button className="btn" onClick={() => setHistory(filament)}>
+                        <button
+                          className="btn"
+                          onClick={() => setHistory(filament)}
+                        >
                           Historial
                         </button>
-                        <button className="btn" onClick={() => setEditing(filament)}>
+                        <button
+                          className="btn"
+                          onClick={() => setEditing(filament)}
+                        >
                           Editar
                         </button>
                       </div>
@@ -136,30 +198,67 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
       )}
 
       {editing && (
-        <Modal title={current ? filamentName(current) : resin ? "Nueva resina" : "Nuevo filamento"} onClose={() => setEditing(null)} wide>
-          <FilamentForm filament={current} kind={kind} onDone={() => setEditing(null)} />
+        <Modal
+          title={
+            current
+              ? filamentName(current)
+              : resin
+                ? "Nueva resina"
+                : "Nuevo filamento"
+          }
+          onClose={() => setEditing(null)}
+          wide
+        >
+          <FilamentForm
+            filament={current}
+            kind={kind}
+            onDone={() => setEditing(null)}
+          />
         </Modal>
       )}
 
       {importing && (
-        <Modal title="Importar filamentos del catálogo Kubbo" onClose={() => setImporting(false)} wide>
+        <Modal
+          title="Importar filamentos del catálogo Kubbo"
+          onClose={() => setImporting(false)}
+          wide
+        >
           <FilamentCatalog onDone={() => setImporting(false)} />
         </Modal>
       )}
 
       {counting && (
-        <Modal title={`Arquear · ${filamentName(counting)}`} onClose={() => setCounting(null)}>
-          <CountForm item={filamentItem(counting)} onDone={() => setCounting(null)} />
+        <Modal
+          title={`${addMode ? "Agregar" : "Arquear"} · ${filamentName(counting)}`}
+          onClose={() => setCounting(null)}
+        >
+          <CountForm
+            item={filamentItem(counting)}
+            onDone={() => setCounting(null)}
+            mode={addMode ? "add" : "count"}
+          />
         </Modal>
       )}
       {history && (
-        <Modal title={`Movimientos · ${filamentName(history)}`} onClose={() => setHistory(null)} wide>
+        <Modal
+          title={`Movimientos · ${filamentName(history)}`}
+          onClose={() => setHistory(null)}
+          wide
+        >
           <StockHistory item={filamentItem(history)} />
         </Modal>
       )}
       {buying && (
-        <Modal title={resin ? "Compra de resina" : "Compra de filamento"} onClose={() => setBuying(null)} wide>
-          <PurchaseForm items={filaments.map(filamentItem)} initial={buying === "any" ? undefined : filamentItem(buying)} onDone={() => setBuying(null)} />
+        <Modal
+          title={resin ? "Compra de resina" : "Compra de filamento"}
+          onClose={() => setBuying(null)}
+          wide
+        >
+          <PurchaseForm
+            items={filaments.map(filamentItem)}
+            initial={buying === "any" ? undefined : filamentItem(buying)}
+            onDone={() => setBuying(null)}
+          />
         </Modal>
       )}
     </>

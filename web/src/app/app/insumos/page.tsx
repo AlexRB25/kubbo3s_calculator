@@ -4,17 +4,35 @@ import { useState } from "react";
 import { materialFields } from "@/components/app/MaterialFields";
 import { PurchaseForm } from "@/components/app/PurchaseForm";
 import { CountForm, StockHistory } from "@/components/app/StockDialogs";
-import { Empty, FieldsForm, Modal, PageHeader, Stat, TableCard } from "@/components/app/ui";
+import {
+  Empty,
+  FieldsForm,
+  Modal,
+  PageHeader,
+  Stat,
+  TableCard,
+} from "@/components/app/ui";
 import { materialUnitCost } from "@/lib/costs";
 import { useData } from "@/lib/data";
 import { money } from "@/lib/format";
-import { amount, materialItem, unitCostLabel, type Item } from "@/lib/inventory";
+import {
+  amount,
+  materialItem,
+  unitCostLabel,
+  type Item,
+} from "@/lib/inventory";
 import { useSession } from "@/lib/session";
 import { imageUrl, supabase, uploadProductImage } from "@/lib/supabase";
 import type { Material } from "@/lib/types";
 
 /** Photo of a supply: upload, change or take out. */
-function MaterialPhoto({ photo, onPhoto }: { photo: string | null; onPhoto: (url: string | null) => void }) {
+function MaterialPhoto({
+  photo,
+  onPhoto,
+}: {
+  photo: string | null;
+  onPhoto: (url: string | null) => void;
+}) {
   const { shop } = useData();
   const { session } = useSession();
   const [uploading, setUploading] = useState(false);
@@ -22,10 +40,14 @@ function MaterialPhoto({ photo, onPhoto }: { photo: string | null; onPhoto: (url
 
   async function upload(file: File | undefined) {
     if (!file || !session) return;
-    if (file.size > 5 * 1024 * 1024) return setError("La foto debe pesar menos de 5 MB.");
+    if (file.size > 5 * 1024 * 1024)
+      return setError("La foto debe pesar menos de 5 MB.");
     setError("");
     setUploading(true);
-    const { path, error: failed } = await uploadProductImage(shop?.shop_id ?? session.user.id, file);
+    const { path, error: failed } = await uploadProductImage(
+      shop?.shop_id ?? session.user.id,
+      file,
+    );
     setUploading(false);
     if (failed) return setError(`No se pudo subir la foto: ${failed.message}`);
     onPhoto(imageUrl(path));
@@ -45,10 +67,20 @@ function MaterialPhoto({ photo, onPhoto }: { photo: string | null; onPhoto: (url
         <div className="flex flex-wrap gap-2">
           <label className="btn cursor-pointer px-3 py-1 text-xs">
             {uploading ? "Subiendo…" : photo ? "Cambiar foto" : "Subir foto"}
-            <input type="file" accept="image/*" className="sr-only" disabled={uploading} onChange={(event) => upload(event.target.files?.[0])} />
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              disabled={uploading}
+              onChange={(event) => upload(event.target.files?.[0])}
+            />
           </label>
           {photo && (
-            <button type="button" className="btn px-3 py-1 text-xs" onClick={() => onPhoto(null)}>
+            <button
+              type="button"
+              className="btn px-3 py-1 text-xs"
+              onClick={() => onPhoto(null)}
+            >
               Quitar foto
             </button>
           )}
@@ -67,6 +99,8 @@ function MaterialPhoto({ photo, onPhoto }: { photo: string | null; onPhoto: (url
 export default function SuppliesPage() {
   const { materials, products, suppliers } = useData();
   const [buying, setBuying] = useState<Item | "any" | null>(null);
+  // Agregar (gift, what was already there) uses the same dialog as Arquear, adding instead of counting.
+  const [addMode, setAddMode] = useState(false);
   const [adjusting, setAdjusting] = useState<Item | null>(null);
   const [history, setHistory] = useState<Item | null>(null);
   const [editing, setEditing] = useState<Material | "new" | null>(null);
@@ -78,7 +112,10 @@ export default function SuppliesPage() {
   };
   const items = materials.map(materialItem);
   const current = editing === "new" ? undefined : (editing ?? undefined);
-  const usedIn = (material: Material) => products.filter((product) => product.materials?.some((use) => use.material_id === material.id));
+  const usedIn = (material: Material) =>
+    products.filter((product) =>
+      product.materials?.some((use) => use.material_id === material.id),
+    );
 
   return (
     <>
@@ -94,7 +131,18 @@ export default function SuppliesPage() {
       </PageHeader>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Valor de los insumos" value={money(materials.reduce((total, material) => total + Math.max(Number(material.stock), 0) * materialUnitCost(material), 0))} />
+        <Stat
+          label="Valor de los insumos"
+          value={money(
+            materials.reduce(
+              (total, material) =>
+                total +
+                Math.max(Number(material.stock), 0) *
+                  materialUnitCost(material),
+              0,
+            ),
+          )}
+        />
         <Stat label="Insumos" value={String(materials.length)} />
         <Stat
           label="Por reponer"
@@ -105,8 +153,10 @@ export default function SuppliesPage() {
 
       {materials.length === 0 ? (
         <Empty>
-          Da de alta lo que usas en tus productos además del filamento: LEDs, focos, tornillos, imanes… con su costo y cuántos tienes. Luego en cada producto
-          indicas cuántos lleva: su costo se suma solo y se descuentan al producirlo.
+          Da de alta lo que usas en tus productos además del filamento: LEDs,
+          focos, tornillos, imanes… con su costo y cuántos tienes. Luego en cada
+          producto indicas cuántos lleva: su costo se suma solo y se descuentan
+          al producirlo.
         </Empty>
       ) : (
         <TableCard>
@@ -131,30 +181,73 @@ export default function SuppliesPage() {
                       <div className="flex items-center gap-3">
                         {material.image_url ? (
                           // eslint-disable-next-line @next/next/no-img-element -- public photo in storage
-                          <img src={material.image_url} alt="" className="size-10 shrink-0 rounded-md border border-line object-cover" />
+                          <img
+                            src={material.image_url}
+                            alt=""
+                            className="size-10 shrink-0 rounded-md border border-line object-cover"
+                          />
                         ) : null}
                         <span>
                           {material.name}
-                          {material.category && <span className="block text-xs text-muted">{material.category}</span>}
+                          {material.category && (
+                            <span className="block text-xs text-muted">
+                              {material.category}
+                            </span>
+                          )}
                         </span>
                       </div>
                     </td>
-                    <td className={`num font-semibold ${item.low ? "text-bad" : ""}`}>{amount(item, item.stock)}</td>
+                    <td
+                      className={`num font-semibold ${item.low ? "text-bad" : ""}`}
+                    >
+                      {amount(item, item.stock)}
+                    </td>
                     <td className="num">
                       {unitCostLabel(item, materialUnitCost(material))}
-                      <span className="block text-xs text-muted">{item.fromPurchases ? "de tus compras" : "de referencia"}</span>
+                      <span className="block text-xs text-muted">
+                        {item.fromPurchases
+                          ? "de tus compras"
+                          : "de referencia"}
+                      </span>
                     </td>
-                    <td className="num">{money(Math.max(item.stock, 0) * materialUnitCost(material))}</td>
-                    <td className="text-sm text-muted">{products.length ? products.map((product) => product.name).join(", ") : "—"}</td>
+                    <td className="num">
+                      {money(
+                        Math.max(item.stock, 0) * materialUnitCost(material),
+                      )}
+                    </td>
+                    <td className="text-sm text-muted">
+                      {products.length
+                        ? products.map((product) => product.name).join(", ")
+                        : "—"}
+                    </td>
                     <td className="num">
                       <div className="flex justify-end gap-2">
                         <button className="btn" onClick={() => setBuying(item)}>
                           Comprar
                         </button>
-                        <button className="btn" onClick={() => setAdjusting(item)}>
+                        <button
+                          className="btn"
+                          title="Regalo o algo que ya tenías: se suma sin ser compra"
+                          onClick={() => {
+                            setAddMode(true);
+                            setAdjusting(item);
+                          }}
+                        >
+                          Agregar
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            setAddMode(false);
+                            setAdjusting(item);
+                          }}
+                        >
                           Arquear
                         </button>
-                        <button className="btn" onClick={() => setHistory(item)}>
+                        <button
+                          className="btn"
+                          onClick={() => setHistory(item)}
+                        >
                           Historial
                         </button>
                         <button className="btn" onClick={() => edit(material)}>
@@ -171,31 +264,71 @@ export default function SuppliesPage() {
       )}
 
       {buying && (
-        <Modal title="Registrar compra de insumos" onClose={() => setBuying(null)} wide>
-          <PurchaseForm items={items} initial={buying === "any" ? undefined : buying} onDone={() => setBuying(null)} />
+        <Modal
+          title="Registrar compra de insumos"
+          onClose={() => setBuying(null)}
+          wide
+        >
+          <PurchaseForm
+            items={items}
+            initial={buying === "any" ? undefined : buying}
+            onDone={() => setBuying(null)}
+          />
         </Modal>
       )}
       {adjusting && (
-        <Modal title={`Arquear · ${adjusting.name}`} onClose={() => setAdjusting(null)}>
-          <CountForm item={adjusting} onDone={() => setAdjusting(null)} />
+        <Modal
+          title={`${addMode ? "Agregar" : "Arquear"} · ${adjusting.name}`}
+          onClose={() => setAdjusting(null)}
+        >
+          <CountForm
+            item={adjusting}
+            onDone={() => setAdjusting(null)}
+            mode={addMode ? "add" : "count"}
+          />
         </Modal>
       )}
       {history && (
-        <Modal title={`Movimientos · ${history.name}`} onClose={() => setHistory(null)} wide>
+        <Modal
+          title={`Movimientos · ${history.name}`}
+          onClose={() => setHistory(null)}
+          wide
+        >
           <StockHistory item={history} />
         </Modal>
       )}
       {editing && (
-        <Modal title={current ? current.name : "Nuevo insumo"} onClose={() => setEditing(null)} wide>
+        <Modal
+          title={current ? current.name : "Nuevo insumo"}
+          onClose={() => setEditing(null)}
+          wide
+        >
           <FieldsForm
             fields={materialFields(suppliers, editing === "new")}
-            initial={current ?? { unit: "pza", stock: 0, cost_per_unit: 0, low_stock: 0 }}
+            initial={
+              current ?? {
+                unit: "pza",
+                stock: 0,
+                cost_per_unit: 0,
+                low_stock: 0,
+              }
+            }
             onDone={() => setEditing(null)}
             onSubmit={(values) => {
-              const row = photo !== (current?.image_url ?? null) ? { ...values, image_url: photo } : values;
-              return current ? supabase().from("materials").update(row).eq("id", current.id) : supabase().from("materials").insert(row);
+              const row =
+                photo !== (current?.image_url ?? null)
+                  ? { ...values, image_url: photo }
+                  : values;
+              return current
+                ? supabase().from("materials").update(row).eq("id", current.id)
+                : supabase().from("materials").insert(row);
             }}
-            onDelete={current ? () => supabase().from("materials").delete().eq("id", current.id) : undefined}
+            onDelete={
+              current
+                ? () =>
+                    supabase().from("materials").delete().eq("id", current.id)
+                : undefined
+            }
             deleteConfirm="Sus compras se quedan en Gastos y los productos que lo usan dejarán de sumar su costo. ¿Eliminar este insumo?"
           >
             <MaterialPhoto photo={photo} onPhoto={setPhoto} />
