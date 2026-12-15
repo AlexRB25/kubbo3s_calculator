@@ -22,6 +22,9 @@ export type Item = {
   fromPurchases: boolean;
   low: boolean;
   supplierId: string | null;
+  /** Filament or resin only: its brand and material (PLA, PETG…), to filter the list. */
+  brand?: string;
+  material?: string;
 };
 
 export const UNIT_LABELS: Record<Item["unit"], string> = { g: "gramos", ml: "mililitros", pza: "piezas" };
@@ -59,6 +62,8 @@ export const filamentItem = (filament: Filament): Item => ({
   fromPurchases: filament.avg_cost_per_g > 0,
   low: filament.stock_g <= filament.low_stock_g,
   supplierId: filament.supplier_id,
+  brand: filament.brand.trim(),
+  material: filament.material.trim(),
 });
 
 export const materialItem = (material: Material): Item => ({

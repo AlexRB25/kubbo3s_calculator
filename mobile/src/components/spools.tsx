@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 
-import { Button, Empty, ListItem, Row, Screen, Stat, Swatch } from '@/components/ui';
+import { Button, Empty, Field, ListItem, Muted, Row, Screen, Select, Stat, Swatch } from '@/components/ui';
 import { costPerGram, filamentName, isResin } from '@/lib/costs';
 import { money, weight } from '@/lib/format';
 import { filamentColors } from '@/lib/labels';
@@ -14,6 +15,25 @@ export function SpoolsScreen({ kind }: { kind: 'filament' | 'resin' }) {
   const resin = kind === 'resin';
   const { filaments: all } = useData();
   const filaments = all.filter((filament) => isResin(filament) === resin);
+  // Filters and order of the list (only on screen, not saved).
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const [material, setMaterial] = useState<string | null>(null);
+  const [brand, setBrand] = useState<string | null>(null);
+  const [order, setOrder] = useState<string | null>(null);
+  const options = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map((value) => ({ value, label: value }));
+  const materialOf = (filament: (typeof filaments)[number]) => filament.material.trim().toUpperCase();
+  const materialOptions = options(filaments.map(materialOf));
+  const brandOptions = options(filaments.filter((filament) => !material || materialOf(filament) === material).map((filament) => filament.brand.trim()));
+  const shown = filaments
+    .filter((filament) => (!needle || `${filamentName(filament)} ${filament.brand} ${filament.material}`.toLowerCase().includes(needle)) && (!material || materialOf(filament) === material) && (!brand || filament.brand.trim() === brand))
+    .sort((a, b) => {
+      if (order === 'stock-asc') return a.stock_g - b.stock_g;
+      if (order === 'stock-desc') return b.stock_g - a.stock_g;
+      if (order === 'cost-asc') return costPerGram(a) - costPerGram(b);
+      if (order === 'cost-desc') return costPerGram(b) - costPerGram(a);
+      return 0;
+    });
   const total = filaments.reduce((sum, filament) => sum + Math.max(filament.stock_g, 0), 0);
   const totalValue = filaments.reduce((sum, filament) => sum + Math.max(filament.stock_g, 0) * costPerGram(filament), 0);
   const per = resin ? 'litro' : 'kg';
@@ -45,7 +65,43 @@ export function SpoolsScreen({ kind }: { kind: 'filament' | 'resin' }) {
           <Stat label="Valor del inventario" value={money(totalValue)} />
         </Row>
       )}
-      {filaments.map((filament) => (
+      {filaments.length > 1 && (
+        <>
+          <Field label="Buscar" value={query} onChangeText={setQuery} placeholder="Color, marca, material…" />
+          <Row>
+            {materialOptions.length > 1 && (
+              <Select
+                style={{ flex: 1 }}
+                label="Material"
+                options={materialOptions}
+                value={material}
+                none="Todos"
+                placeholder="Todos"
+                onChange={(value) => {
+                  setMaterial(value);
+                  setBrand(null);
+                }}
+              />
+            )}
+            {brandOptions.length > 1 && <Select style={{ flex: 1 }} label="Marca" options={brandOptions} value={brand} none="Todas" placeholder="Todas" onChange={setBrand} />}
+          </Row>
+          <Select
+            label="Ordenar"
+            options={[
+              { value: 'stock-asc', label: 'Existencia: menos primero' },
+              { value: 'stock-desc', label: 'Existencia: más primero' },
+              { value: 'cost-asc', label: 'Costo: más barato primero' },
+              { value: 'cost-desc', label: 'Costo: más caro primero' },
+            ]}
+            value={order}
+            none="Orden normal"
+            placeholder="Orden normal"
+            onChange={setOrder}
+          />
+          {(needle || material || brand) && <Muted>{`${shown.length} de ${filaments.length}`}</Muted>}
+        </>
+      )}
+      {shown.map((filament) => (
         <ListItem
           key={filament.id}
           left={<Swatch colors={filamentColors(filament)} glow={filament.glow} />}
