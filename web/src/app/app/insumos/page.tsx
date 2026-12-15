@@ -117,6 +117,64 @@ export default function SuppliesPage() {
       product.materials?.some((use) => use.material_id === material.id),
     );
 
+  // Search, filters and order of the list (only on screen, not saved). Categories are grouped without minding capitals.
+  const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [supplierFilter, setSupplierFilter] = useState("");
+  const [lowOnly, setLowOnly] = useState(false);
+  const [order, setOrder] = useState<
+    "" | "name" | "stock-asc" | "stock-desc" | "cost-asc" | "cost-desc" | "value-desc"
+  >("");
+  const needle = query.trim().toLowerCase();
+  const categoryOf = (material: Material) =>
+    (material.category ?? "").trim().toLowerCase();
+  const supplierName = (material: Material) =>
+    suppliers.find((supplier) => supplier.id === material.supplier_id)?.name ??
+    "";
+  const categoryOptions = [
+    ...new Map(
+      materials
+        .filter((material) => categoryOf(material))
+        .map((material) => [categoryOf(material), material.category.trim()]),
+    ),
+  ].sort((a, b) => a[0].localeCompare(b[0], "es"));
+  const supplierOptions = suppliers
+    .filter((supplier) =>
+      materials.some((material) => material.supplier_id === supplier.id),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const filtering = Boolean(
+    needle || categoryFilter || supplierFilter || lowOnly,
+  );
+  const value = (material: Material) =>
+    Math.max(Number(material.stock), 0) * materialUnitCost(material);
+  const shown = materials
+    .filter(
+      (material) =>
+        (!needle ||
+          `${material.name} ${material.category} ${material.notes} ${supplierName(material)} ${usedIn(
+            material,
+          )
+            .map((product) => product.name)
+            .join(" ")}`
+            .toLowerCase()
+            .includes(needle)) &&
+        (!categoryFilter || categoryOf(material) === categoryFilter) &&
+        (!supplierFilter || material.supplier_id === supplierFilter) &&
+        (!lowOnly || materialItem(material).low),
+    )
+    .sort((a, b) => {
+      if (order === "stock-asc") return Number(a.stock) - Number(b.stock);
+      if (order === "stock-desc") return Number(b.stock) - Number(a.stock);
+      if (order === "cost-asc")
+        return materialUnitCost(a) - materialUnitCost(b);
+      if (order === "cost-desc")
+        return materialUnitCost(b) - materialUnitCost(a);
+      if (order === "value-desc") return value(b) - value(a);
+      if (order === "name") return a.name.localeCompare(b.name, "es");
+      return 0;
+    });
+
   return (
     <>
       <PageHeader title="Insumos">
@@ -159,6 +217,90 @@ export default function SuppliesPage() {
           al producirlo.
         </Empty>
       ) : (
+        <>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="input w-full sm:w-64"
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Buscar: nombre, categoría, proveedor…"
+            aria-label="Buscar insumo"
+          />
+          {categoryOptions.length > 1 && (
+            <select
+              className="input w-auto"
+              value={categoryFilter}
+              onChange={(event) => setCategoryFilter(event.target.value)}
+              aria-label="Filtrar por categoría"
+            >
+              <option value="">Todas las categorías</option>
+              {categoryOptions.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+          {supplierOptions.length > 1 && (
+            <select
+              className="input w-auto"
+              value={supplierFilter}
+              onChange={(event) => setSupplierFilter(event.target.value)}
+              aria-label="Filtrar por proveedor"
+            >
+              <option value="">Todos los proveedores</option>
+              {supplierOptions.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>
+                  {supplier.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            className="input w-auto"
+            value={order}
+            onChange={(event) => setOrder(event.target.value as typeof order)}
+            aria-label="Ordenar"
+          >
+            <option value="">Orden normal</option>
+            <option value="name">Por nombre (A-Z)</option>
+            <option value="stock-asc">Existencia: menos primero</option>
+            <option value="stock-desc">Existencia: más primero</option>
+            <option value="cost-asc">Costo: más barato primero</option>
+            <option value="cost-desc">Costo: más caro primero</option>
+            <option value="value-desc">Valor: mayor primero</option>
+          </select>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={lowOnly}
+              onChange={(event) => setLowOnly(event.target.checked)}
+            />
+            Solo por reponer
+          </label>
+          {filtering && (
+            <>
+              <span className="text-sm text-muted">
+                {shown.length} de {materials.length}
+              </span>
+              <button
+                className="btn"
+                onClick={() => {
+                  setQuery("");
+                  setCategoryFilter("");
+                  setSupplierFilter("");
+                  setLowOnly(false);
+                }}
+              >
+                Quitar filtros
+              </button>
+            </>
+          )}
+        </div>
+        {filtering && shown.length === 0 && (
+          <Empty>Nada coincide con estos filtros.</Empty>
+        )}
         <TableCard>
           <table className="table">
             <thead>
@@ -172,7 +314,7 @@ export default function SuppliesPage() {
               </tr>
             </thead>
             <tbody>
-              {materials.map((material) => {
+              {shown.map((material) => {
                 const item = materialItem(material);
                 const products = usedIn(material);
                 return (
@@ -261,6 +403,7 @@ export default function SuppliesPage() {
             </tbody>
           </table>
         </TableCard>
+        </>
       )}
 
       {buying && (
