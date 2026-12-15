@@ -1,15 +1,25 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
 
 import { ResellerSettings } from '@/components/reseller-settings';
 import { Button, Chips, ErrorText, Field, Muted, Screen } from '@/components/ui';
 import { CURRENCIES, loadRates, type Currency } from '@/lib/currency';
-import { levelPrices, priceLevels } from '@/lib/costs';
+import { levelPrices, priceLevels, profitAt, profitTiers, tierRange } from '@/lib/costs';
 import { field, money, moneyIn, num } from '@/lib/format';
 import { draftOf, marginOnPrice, readLevels } from '@/lib/levels';
-import type { Channel } from '@/lib/types';
+import type { Channel, ProfitTier } from '@/lib/types';
 import { supabase } from '@/lib/supabase';
 import { useData, useSave } from '@/store/data';
+
+type TierRow = { upTo: string; pct: string };
+/** Example ranges by production cost, to start from when there are none saved. */
+const START_TIERS: ProfitTier[] = [
+  { up_to: 25, pct: 200 },
+  { up_to: 50, pct: 150 },
+  { up_to: 100, pct: 100 },
+  { up_to: null, pct: 80 },
+];
+const rowsOf = (tiers: ProfitTier[]): TierRow[] => tiers.map((tier) => ({ upTo: tier.up_to == null ? '' : String(tier.up_to), pct: String(tier.pct) }));
 
 export default function SettingsScreen() {
   const { profile, channels } = useData();
@@ -19,12 +29,26 @@ export default function SettingsScreen() {
   const [businessName, setBusinessName] = useState(profile?.business_name ?? '');
   const [kwhPrice, setKwhPrice] = useState(field(profile?.kwh_price));
   const [levels, setLevels] = useState(() => draftOf(priceLevels(profile)));
-  const typed = readLevels(levels);
+  // The usual profit: one % for everything, or ranges by what the piece costs to make.
+  const savedTiers = profitTiers(profile);
+  const [byCost, setByCost] = useState(savedTiers.length > 0);
+  const [rows, setRows] = useState<TierRow[]>(() => rowsOf(savedTiers.length ? savedTiers : START_TIERS));
+  // The ranges as typed: every row but the last has a top cost; the last one is "en adelante".
+  const tiers: ProfitTier[] = rows.map((row, index) => ({ up_to: index === rows.length - 1 ? null : num(row.upTo), pct: num(row.pct) }));
+  const setRow = (index: number, change: Partial<TierRow>) => setRows(rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
+  // With ranges, the flat "normal" kept for older app versions is the highest one.
+  const typed = readLevels(byCost ? { ...levels, normal: String(Math.max(...tiers.map((tier) => tier.pct))) } : levels);
   // A piece that costs 100 in a channel without commission: what each level charges.
-  const example = 'levels' in typed ? levelPrices(100, { commission_pct: 0, tax_pct: 0, fixed_fee: 0 } as Channel, typed.levels) : null;
+  const exampleLevels = 'levels' in typed ? (byCost ? priceLevels({ price_levels: { ...typed.levels, normal_tiers: tiers } }, null, 100) : typed.levels) : null;
+  const example = exampleLevels ? levelPrices(100, { commission_pct: 0, tax_pct: 0, fixed_fee: 0 } as Channel, exampleLevels) : null;
 
   function submit() {
     if ('error' in typed) return setError(typed.error);
+    if (byCost) {
+      if (tiers.some((tier) => !(tier.pct >= 0 && tier.pct <= 1000))) return setError('Cada ganancia va de 0% a 1000% del costo.');
+      const tops = tiers.slice(0, -1).map((tier) => Number(tier.up_to));
+      if (tops.some((top, index) => !(top > 0) || (index > 0 && top <= tops[index - 1]))) return setError('Cada rango debe terminar en un costo mayor que el anterior.');
+    }
     save(() =>
       supabase
         .from('profiles')
@@ -32,7 +56,7 @@ export default function SettingsScreen() {
           name: name.trim(),
           business_name: businessName.trim(),
           kwh_price: num(kwhPrice),
-          price_levels: typed.levels,
+          price_levels: { ...typed.levels, normal_tiers: byCost ? tiers : null },
           margin_pct: marginOnPrice(typed.levels.normal),
         })
         .eq('id', profile!.id),
@@ -111,7 +135,66 @@ export default function SettingsScreen() {
         Ganancia sobre lo que te cuesta hacer la pieza: 100% = ganas lo mismo que te cuesta. Descuento y mayoreo son tu límite para bajar. Valen para todos los productos;
         uno puede tener los suyos al editarlo.
       </Muted>
-      <Field label="Ganancia normal" unit="%" numeric value={levels.normal} onChangeText={(text) => setLevels({ ...levels, normal: text })} hint="Tu precio de siempre." />
+      <Chips
+        label="Ganancia normal"
+        options={[
+          { value: 'same', label: 'Mismo %' },
+          { value: 'cost', label: 'Según el costo' },
+        ]}
+        value={byCost ? 'cost' : 'same'}
+        onChange={(choice) => setByCost(choice === 'cost')}
+      />
+      {byCost ? (
+        <>
+          <Muted>
+            Más % en lo barato de hacer y menos en lo caro. Cada producto usa el % del rango donde cae su costo; una pieza que cuesta un poco más nunca te deja menos pesos
+            que el tope del rango anterior.
+          </Muted>
+          {rows.map((row, index) => {
+            const last = index === rows.length - 1;
+            const from = index === 0 ? 'Cuesta desde $0' : `Cuesta más de ${money(num(rows[index - 1].upTo))}`;
+            return (
+              <View key={index} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                {last ? (
+                  <Muted style={{ flex: 1, paddingBottom: 14 }}>{`${from} en adelante`}</Muted>
+                ) : (
+                  <Field style={{ flex: 1 }} label={`${from}, hasta`} unit="$" numeric value={row.upTo} onChangeText={(text) => setRow(index, { upTo: text })} />
+                )}
+                <Field style={{ width: 96 }} label="Ganas" unit="%" numeric value={row.pct} onChangeText={(text) => setRow(index, { pct: text })} />
+                {rows.length > 1 && (
+                  <Button
+                    variant="secondary"
+                    label="✕"
+                    onPress={() => setRows(rows.filter((_, at) => at !== index).map((item, at, list) => (at === list.length - 1 ? { ...item, upTo: '' } : item)))}
+                  />
+                )}
+              </View>
+            );
+          })}
+          <Button
+            variant="secondary"
+            label="+ Agregar rango"
+            onPress={() => {
+              const tops = rows.slice(0, -1).map((row) => num(row.upTo));
+              const next = (tops.length ? tops[tops.length - 1] : 0) + 100;
+              setRows([...rows.slice(0, -1), { upTo: String(next), pct: rows[rows.length - 1].pct }, rows[rows.length - 1]]);
+            }}
+          />
+          <Muted>
+            {tiers
+              .map((tier, index) => {
+                const bottom = index > 0 ? Number(tiers[index - 1].up_to) : 0;
+                const cost = tier.up_to == null ? Math.max(bottom * 1.5, bottom + 50) : (bottom + Number(tier.up_to)) / 2;
+                const pct = profitAt(tiers, cost);
+                return `${tierRange(tiers, index)}: si cuesta ${money(cost)} ganas ${pct}% (${money((cost * pct) / 100)}), precio ${money(cost * (1 + pct / 100))}`;
+              })
+              .join('\n')}
+          </Muted>
+          <Muted>Descuento y mayoreo nunca pasan de la ganancia normal del rango.</Muted>
+        </>
+      ) : (
+        <Field label="Ganancia normal" unit="%" numeric value={levels.normal} onChangeText={(text) => setLevels({ ...levels, normal: text })} hint="Tu precio de siempre." />
+      )}
       <Field label="Con descuento" unit="%" numeric value={levels.discount} onChangeText={(text) => setLevels({ ...levels, discount: text })} hint="Lo más que bajas en una oferta." />
       <Field label="Mayoreo" unit="%" numeric value={levels.wholesale} onChangeText={(text) => setLevels({ ...levels, wholesale: text })} hint="Lo más que bajas por volumen." />
       <Field label="Mayoreo desde" unit="pzs" numeric value={levels.wholesale_min} onChangeText={(text) => setLevels({ ...levels, wholesale_min: text })} />
@@ -123,9 +206,9 @@ export default function SettingsScreen() {
         onChangeText={(text) => setLevels({ ...levels, list_extra: text })}
         hint="Se suma al precio normal para publicar; así al descontar sigues ganando lo normal. 0 = sin extra."
       />
-      {example && 'levels' in typed && (
+      {example && exampleLevels && (
         <Muted>
-          {`Pieza que cuesta ${money(100)}, sin comisión:${typed.levels.list_extra > 0 ? ` lista ${money(example.list)},` : ''} normal ${money(example.normal)} (ganas ${money(example.normal - 100)}, ${example.normal > 0 ? Math.round(((example.normal - 100) / example.normal) * 100) : 0}% de la venta), descuento ${money(example.discount)}, mayoreo ${money(example.wholesale)}. En cada producto ves estos precios ya con comisión y envío.`}
+          {`Pieza que cuesta ${money(100)}, sin comisión:${exampleLevels.list_extra > 0 ? ` lista ${money(example.list)},` : ''} normal ${money(example.normal)} (ganas ${money(example.normal - 100)}, ${example.normal > 0 ? Math.round(((example.normal - 100) / example.normal) * 100) : 0}% de la venta), descuento ${money(example.discount)}, mayoreo ${money(example.wholesale)}. En cada producto ves estos precios ya con comisión y envío.`}
         </Muted>
       )}
 

@@ -53,7 +53,7 @@ function SaleForm({ onDone }: { onDone: () => void }) {
   const unitCost = product ? productCost(product, filaments, printers, profile?.kwh_price ?? 0, materials, profile?.waste_rules, overheadPerPiece(profile), postProcesses).total : num(customCost);
   const profit = pieces * unitPrice - totalFees - totalShipping - totalPackaging - pieces * unitCost;
   // How far down it may go: the product's price levels in this channel (shipped when it ships).
-  const levels = priceLevels(profile, product);
+  const levels = priceLevels(profile, product, unitCost);
   const atLevel = product && channel ? levelPrices(unitCost, channel, levels, shipped ? (at) => shippingFor(channel, carriers, grams, box, at) : undefined) : null;
   const wholesale = pieces >= levels.wholesale_min;
   const level = atLevel && unitPrice > 0 ? levelOf(unitPrice, atLevel, levels) : null;

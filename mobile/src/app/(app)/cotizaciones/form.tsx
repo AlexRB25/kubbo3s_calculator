@@ -101,7 +101,7 @@ export default function QuoteFormScreen() {
     const product = products.find((item) => item.id === productId);
     if (!product) return;
     const cost = productCost(product, filaments, printers, profile?.kwh_price ?? 0, materials, profile?.waste_rules, overheadPerPiece(profile), postProcesses).total;
-    const price = Math.round(cost * (1 + priceLevels(profile, product).normal / 100) * 100) / 100;
+    const price = Math.round(cost * (1 + priceLevels(profile, product, cost).normal / 100) * 100) / 100;
     setLines((list) => [...list.filter((line) => line.name.trim()), toLine({ name: product.name, detail: '', quantity: 1, unit_price: price })]);
   }
 

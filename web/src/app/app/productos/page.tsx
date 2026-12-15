@@ -45,6 +45,7 @@ import {
   type Combo,
   type DetailLine,
   type PriceLevels,
+  profitTiers,
 } from "@/lib/costs";
 import { LevelPricesInfo, LevelsFields, draftOf, readLevels } from "@/components/app/PriceLevels";
 import { useData, useSave } from "@/lib/data";
@@ -367,7 +368,15 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
   const [ownLevels, setOwnLevels] = useState(Object.keys(product?.price_levels ?? {}).length > 0);
   const [levelsDraft, setLevelsDraft] = useState(() => draftOf(priceLevels(profile, product)));
   const typedLevels = readLevels(levelsDraft);
-  const levels = ownLevels && "levels" in typedLevels ? typedLevels.levels : workshopLevels;
+  // Only what differs from the workshop is the product's own; the rest (with the ranges by cost) follows Ajustes.
+  const ownOnlyLevels = (): Partial<PriceLevels> =>
+    ownLevels && "levels" in typedLevels
+      ? Object.fromEntries(
+          (Object.keys(workshopLevels) as (keyof PriceLevels)[]).flatMap((key) =>
+            typedLevels.levels[key] !== workshopLevels[key] ? [[key, typedLevels.levels[key]]] : [],
+          ),
+        )
+      : {};
 
   const parts: Part[] = partRows.map((row, index) => ({
     id: row.id,
@@ -425,6 +434,10 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
   const share = overheadPerPiece(profile);
   const made = dearest?.cost ?? { filament: 0, electricity: 0, machine: 0, extra: added, total: added };
   const cost = { ...made, overhead: share, total: made.total + share };
+  // The levels at this cost: with ranges by cost in Ajustes, the usual profit is the one of this cost's range.
+  const levels = priceLevels(profile, { price_levels: ownOnlyLevels() }, cost.total);
+  const workshopAt = priceLevels(profile, null, cost.total);
+  const byCost = profitTiers(profile).length > 0;
   // What the filament, electricity and wear are made of (grams, hours, watts, prices).
   const details = dearest ? costDetailLines(dearest.detail, kwhPrice, altUses, filaments) : null;
 
@@ -578,14 +591,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
       paths.push(upload.path);
     }
     if (ownLevels && "error" in typedLevels) return { error: { message: typedLevels.error } };
-    const ownOnly =
-      ownLevels && "levels" in typedLevels
-        ? Object.fromEntries(
-            (Object.keys(workshopLevels) as (keyof PriceLevels)[]).flatMap((key) =>
-              typedLevels.levels[key] !== workshopLevels[key] ? [[key, typedLevels.levels[key]]] : [],
-            ),
-          )
-        : {};
+    const ownOnly = ownOnlyLevels();
     const row = {
       name: name.trim(),
       sku: sku.trim(),
@@ -1467,8 +1473,8 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
             </>
           ) : (
             <p className="text-xs text-muted">
-              Usa la de Ajustes: normal {workshopLevels.normal}%, descuento {workshopLevels.discount}%, mayoreo {workshopLevels.wholesale}% desde{" "}
-              {workshopLevels.wholesale_min} piezas
+              Usa la de Ajustes: normal {workshopAt.normal}%{byCost ? ` (según su costo de ${money(cost.total)})` : ""}, descuento {workshopAt.discount}%, mayoreo{" "}
+              {workshopAt.wholesale}% desde {workshopAt.wholesale_min} piezas
               {workshopLevels.list_extra > 0 ? `, ${workshopLevels.list_extra}% extra para descontar` : ""} (sobre el costo).
             </p>
           )}
@@ -1779,7 +1785,7 @@ export default function ProductsPage() {
                 const grams = product.filaments.reduce((total, use) => total + use.grams, 0);
                 const resinMade = product.filaments.some((use) => isResin(filaments.find((item) => item.id === use.filament_id)));
                 const box = packaging.find((item) => item.id === product.packaging_id);
-                const levels = priceLevels(profile, product);
+                const levels = priceLevels(profile, product, cost);
                 const margin = levels.normal;
                 const tone = (profit: number) => (profit >= 0 ? "text-money" : "text-bad");
                 return (

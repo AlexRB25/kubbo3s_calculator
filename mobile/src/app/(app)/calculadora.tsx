@@ -4,7 +4,7 @@ import { Pressable, Switch, Text, View } from 'react-native';
 
 import { Button, Card, Chips, Field, Heading, Line, Muted, Row, Screen, Select } from '@/components/ui';
 import { Colors, Radius, Spacing } from '@/constants/theme';
-import { costPerGram, filamentName, isResin, isResinPrinter, overheadPerPiece, packagingName, priceLevels, wastePct } from '@/lib/costs';
+import { costPerGram, filamentName, isResin, isResinPrinter, overheadPerPiece, packagingName, priceLevels, profitTiers, wastePct } from '@/lib/costs';
 import { money, num } from '@/lib/format';
 import { setQuoteDraft } from '@/lib/quote-share';
 import { quickCost } from '@/lib/quotes';
@@ -33,7 +33,8 @@ export default function QuickCalculatorScreen() {
   const [post, setPost] = useState('');
   const [packagingId, setPackagingId] = useState<string | null>(null);
   const [withOverhead, setWithOverhead] = useState(share > 0);
-  const [profit, setProfit] = useState(String(levels.normal));
+  // With ranges by cost in Ajustes it starts empty and follows the cost; typing a % fixes it.
+  const [profit, setProfit] = useState(profitTiers(profile).length ? '' : String(levels.normal));
   const [quantity, setQuantity] = useState('1');
   const [discount, setDiscount] = useState('');
   const [withTax, setWithTax] = useState(taxDefault > 0);
@@ -55,7 +56,8 @@ export default function QuickCalculatorScreen() {
     packaging: box?.cost ?? 0,
     overhead: withOverhead ? share : 0,
   });
-  const unit = cost.total * (1 + num(profit) / 100);
+  const profitPct = profit === '' ? priceLevels(profile, null, cost.total).normal : num(profit);
+  const unit = cost.total * (1 + profitPct / 100);
   const pieces = Math.max(1, Math.round(num(quantity)));
   const subtotal = unit * pieces;
   const off = (subtotal * num(discount)) / 100;
@@ -160,7 +162,7 @@ export default function QuickCalculatorScreen() {
           options={packaging.map((item) => ({ value: item.id, label: `${packagingName(item)} · ${money(item.cost)}` }))}
         />
         <Row>
-          <Field style={{ flex: 1 }} label="Ganancia" unit="%" numeric value={profit} onChangeText={setProfit} placeholder="100" />
+          <Field style={{ flex: 1 }} label="Ganancia" unit="%" numeric value={profit} onChangeText={setProfit} placeholder={String(profitPct)} />
           <Field style={{ flex: 1 }} label="Piezas" numeric value={quantity} onChangeText={setQuantity} placeholder="1" />
           <Field style={{ flex: 1 }} label="Descuento" unit="%" numeric value={discount} onChangeText={setDiscount} placeholder="0" />
         </Row>
@@ -186,7 +188,7 @@ export default function QuickCalculatorScreen() {
         {cost.packaging > 0 && <Line label="Empaque" value={money(cost.packaging)} />}
         {cost.overhead > 0 && <Line label="Gastos fijos" value={money(cost.overhead)} />}
         <Line label="Costo por pieza" value={money(cost.total)} strong />
-        <Line label={`Precio por pieza (+${num(profit)} %)`} value={money(unit)} strong />
+        <Line label={`Precio por pieza (+${profitPct} %)`} value={money(unit)} strong />
         {pieces > 1 && <Line label={`× ${pieces} piezas`} value={money(subtotal)} />}
         {off > 0 && <Line label={`Descuento (${num(discount)} %)`} value={`−${money(off)}`} />}
         {taxes > 0 && <Line label={`Impuestos (${num(tax)} %)`} value={money(taxes)} />}

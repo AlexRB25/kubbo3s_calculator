@@ -6,6 +6,9 @@ import type { Currency } from './currency';
 /** One range of the resellers' % by sale price: up to `up_to` (null = and up) they take `pct` %. */
 export type ResellerTier = { up_to: number | null; pct: number };
 
+/** One range of the usual profit by production cost: up to `up_to` (null = and up) it earns `pct` % of the cost. */
+export type ProfitTier = { up_to: number | null; pct: number };
+
 /** A store's resellers: like the general setting, its own %, or none (direct sales). */
 export type ResellerMode = 'general' | 'own' | 'off';
 
@@ -23,7 +26,8 @@ export type Profile = {
   /** Old single margin (% of the price); kept in step for older app versions. Prices use price_levels. */
   margin_pct: number;
   /** How much to earn by level, as % of the production cost. */
-  price_levels: Partial<PriceLevels> | null;
+  /** `normal_tiers`: the usual profit by production cost (empty or missing = the flat `normal`). */
+  price_levels: (Partial<PriceLevels> & { normal_tiers?: ProfitTier[] | null }) | null;
   /** Costs and prices of the workshop are typed and shown in it. */
   currency: Currency;
   /** Extra filament quoted per plate by how many pieces it carries (waste, failed pieces). */

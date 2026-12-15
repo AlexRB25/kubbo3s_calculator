@@ -41,6 +41,7 @@ import {
   suggestedPriceWithShipping,
   unitProfit,
   isResin,
+  profitTiers,
 } from "@/lib/costs";
 import { draftOf, levelsLine, ownLevelsOnly, readLevels } from "@/lib/levels";
 import { field, money, num, weight } from "@/lib/format";
@@ -251,8 +252,6 @@ export default function ProductFormScreen() {
     draftOf(priceLevels(profile, product)),
   );
   const typedLevels = readLevels(levelsDraft);
-  const levels =
-    ownLevels && "levels" in typedLevels ? typedLevels.levels : workshopLevels;
   // Store whose price is shown, and the stores with a price of their own (the rest sell at the suggested one).
   const [channelTab, setChannelTab] = useState("");
   const activeChannel = channels.some((channel) => channel.id === channelTab)
@@ -312,6 +311,19 @@ export default function ProductFormScreen() {
     overheadPerPiece(profile),
     postProcesses,
   );
+  // The levels at this cost: with ranges by cost in Ajustes, the usual profit is the one of this cost's range.
+  const levels = priceLevels(
+    profile,
+    {
+      price_levels:
+        ownLevels && "levels" in typedLevels
+          ? (ownLevelsOnly(typedLevels.levels, workshopLevels) ?? {})
+          : {},
+    },
+    cost.total,
+  );
+  const workshopAt = priceLevels(profile, null, cost.total);
+  const byCost = profitTiers(profile).length > 0;
   // What the filament, electricity and wear are made of (grams, hours, watts, prices).
   const details = costDetailLines(
     costDetail(draft, filaments, printers, profile?.kwh_price ?? 0, profile?.waste_rules),
@@ -1096,7 +1108,7 @@ export default function ProductFormScreen() {
             </>
           ) : (
             <Muted>
-              {`Normal ${workshopLevels.normal}%, descuento ${workshopLevels.discount}%, mayoreo ${workshopLevels.wholesale}% desde ${workshopLevels.wholesale_min} piezas${workshopLevels.list_extra > 0 ? `, ${workshopLevels.list_extra}% extra para descontar` : ""}.`}
+              {`Normal ${workshopAt.normal}%${byCost ? ` (según su costo de ${money(cost.total)})` : ""}, descuento ${workshopAt.discount}%, mayoreo ${workshopAt.wholesale}% desde ${workshopAt.wholesale_min} piezas${workshopLevels.list_extra > 0 ? `, ${workshopLevels.list_extra}% extra para descontar` : ""}.`}
             </Muted>
           )}
           <Muted>

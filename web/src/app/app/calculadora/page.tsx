@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Line, PageHeader, Switch } from "@/components/app/ui";
-import { costPerGram, filamentName, isResin, isResinPrinter, overheadPerPiece, packagingName, priceLevels, wastePct } from "@/lib/costs";
+import { costPerGram, filamentName, isResin, isResinPrinter, overheadPerPiece, packagingName, priceLevels, profitTiers, wastePct } from "@/lib/costs";
 import { useData } from "@/lib/data";
 import { money, num } from "@/lib/format";
 import { DRAFT_KEY, quickCost, type QuoteDraft } from "@/lib/quotes";
@@ -32,7 +32,8 @@ export default function QuickCalculatorPage() {
   const [post, setPost] = useState("");
   const [packagingId, setPackagingId] = useState("");
   const [withOverhead, setWithOverhead] = useState(overheadPerPiece(profile) > 0);
-  const [profit, setProfit] = useState(String(levels.normal));
+  // With ranges by cost in Ajustes it starts empty and follows the cost; typing a % fixes it.
+  const [profit, setProfit] = useState(profitTiers(profile).length ? "" : String(levels.normal));
   const [quantity, setQuantity] = useState("1");
   const [discount, setDiscount] = useState("");
   const [withTax, setWithTax] = useState(taxDefault > 0);
@@ -54,7 +55,8 @@ export default function QuickCalculatorPage() {
     packaging: box?.cost ?? 0,
     overhead: withOverhead ? overheadPerPiece(profile) : 0,
   });
-  const unit = cost.total * (1 + num(profit) / 100);
+  const profitPct = profit === "" ? priceLevels(profile, null, cost.total).normal : num(profit);
+  const unit = cost.total * (1 + profitPct / 100);
   const pieces = Math.max(1, Math.round(num(quantity)));
   const subtotal = unit * pieces;
   const off = (subtotal * num(discount)) / 100;
@@ -209,7 +211,7 @@ export default function QuickCalculatorPage() {
               </label>
               <label className="label">
                 Ganancia sobre el costo
-                {input(profit, setProfit, "100", "%")}
+                {input(profit, setProfit, String(profitPct), "%")}
               </label>
               <label className="label">
                 Piezas
@@ -245,7 +247,7 @@ export default function QuickCalculatorPage() {
           {cost.packaging > 0 && <Line label="Empaque" value={money(cost.packaging)} />}
           {cost.overhead > 0 && <Line label="Gastos fijos" value={money(cost.overhead)} />}
           <Line label="Costo por pieza" value={money(cost.total)} strong />
-          <Line label={`Precio por pieza (+${num(profit)} %)`} value={money(unit)} strong />
+          <Line label={`Precio por pieza (+${profitPct} %)`} value={money(unit)} strong />
           {pieces > 1 && <Line label={`× ${pieces} piezas`} value={money(subtotal)} />}
           {off > 0 && <Line label={`Descuento (${num(discount)} %)`} value={`−${money(off)}`} />}
           {taxes > 0 && <Line label={`Impuestos (${num(tax)} %)`} value={money(taxes)} />}

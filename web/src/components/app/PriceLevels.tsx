@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { DEFAULT_PRICE_LEVELS, levelPrices, priceLevels, unitProfit, type PriceLevels } from "@/lib/costs";
+import { DEFAULT_PRICE_LEVELS, levelPrices, priceLevels, profitAt, profitTiers, tierRange, unitProfit, type PriceLevels } from "@/lib/costs";
 import { useData, useSave } from "@/lib/data";
 import { money, num } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
-import type { Channel } from "@/lib/types";
+import type { Channel, ProfitTier } from "@/lib/types";
 
 export type LevelsDraft = Record<keyof PriceLevels, string>;
 
@@ -25,8 +25,18 @@ export function readLevels(draft: LevelsDraft): { levels: PriceLevels } | { erro
   return { levels };
 }
 
-/** The five boxes of the levels; `base` shows the workshop's value under each one (in a product). */
-export function LevelsFields({ draft, onChange, base }: { draft: LevelsDraft; onChange: (draft: LevelsDraft) => void; base?: PriceLevels }) {
+type TierRow = { upTo: string; pct: string };
+/** Example ranges by production cost, to start from when there are none saved. */
+const START_TIERS: ProfitTier[] = [
+  { up_to: 25, pct: 200 },
+  { up_to: 50, pct: 150 },
+  { up_to: 100, pct: 100 },
+  { up_to: null, pct: 80 },
+];
+const rowsOf = (tiers: ProfitTier[]): TierRow[] => tiers.map((tier) => ({ upTo: tier.up_to == null ? "" : String(tier.up_to), pct: String(tier.pct) }));
+
+/** The five boxes of the levels; `base` shows the workshop's value under each one (in a product). Without `normal`, the usual one goes by cost. */
+export function LevelsFields({ draft, onChange, base, normal = true }: { draft: LevelsDraft; onChange: (draft: LevelsDraft) => void; base?: PriceLevels; normal?: boolean }) {
   const box = (key: keyof PriceLevels, label: string, unit: string, hint: string) => (
     <label className="label">
       {label}
@@ -39,7 +49,7 @@ export function LevelsFields({ draft, onChange, base }: { draft: LevelsDraft; on
   );
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      {box("normal", "Ganancia normal", "%", "Tu precio de siempre.")}
+      {normal && box("normal", "Ganancia normal", "%", "Tu precio de siempre.")}
       {box("discount", "Con descuento", "%", "Lo más que bajas en una oferta.")}
       {box("wholesale", "Mayoreo", "%", "Lo más que bajas por volumen.")}
       {box("wholesale_min", "Mayoreo desde", "piezas", "Desde cuántas piezas aplica.")}
@@ -93,6 +103,46 @@ export function LevelsExample({ levels }: { levels: PriceLevels }) {
   );
 }
 
+/** What a few costs earn with the ranges: one in the middle of each range. */
+function ProfitTiersExample({ tiers }: { tiers: ProfitTier[] }) {
+  const clean = tiers.filter((tier, index) => index === tiers.length - 1 || Number(tier.up_to) > 0);
+  if (!clean.length) return null;
+  const costs = clean.map((tier, index) => {
+    const bottom = index > 0 ? Number(clean[index - 1].up_to) : 0;
+    return tier.up_to == null ? Math.max(bottom * 1.5, bottom + 50) : (bottom + Number(tier.up_to)) / 2;
+  });
+  return (
+    <div className="rounded-lg bg-ink p-3 text-sm">
+      <table className="w-full">
+        <thead>
+          <tr className="text-left text-xs text-muted">
+            <th className="font-normal">Rango</th>
+            <th className="num font-normal">Si cuesta</th>
+            <th className="num font-normal">Ganas</th>
+            <th className="num font-normal">Precio</th>
+          </tr>
+        </thead>
+        <tbody>
+          {costs.map((cost, index) => {
+            const pct = profitAt(clean, cost);
+            return (
+              <tr key={index}>
+                <td className="text-muted">{tierRange(clean, index)}</td>
+                <td className="num">{money(cost)}</td>
+                <td className="num text-money">
+                  {pct}% · {money((cost * pct) / 100)}
+                </td>
+                <td className="num">{money(cost * (1 + pct / 100))}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-muted">Sin comisión ni envío; en cada producto los verás con los de cada canal.</p>
+    </div>
+  );
+}
+
 /** The old single margin (% of the price) older app versions still read, kept in step with the normal level. */
 export const marginOnPrice = (normal: number) => Math.min(94, Math.round(((normal * 100) / (100 + normal)) * 100) / 100);
 
@@ -102,14 +152,31 @@ export function PriceLevelsSettings() {
   const { busy, error, setError, save } = useSave();
   const [draft, setDraft] = useState(() => draftOf(priceLevels(profile)));
   const [saved, setSaved] = useState(false);
-  const read = readLevels(draft);
+  // The usual profit: one % for everything, or ranges by what the piece costs to make.
+  const savedTiers = profitTiers(profile);
+  const [byCost, setByCost] = useState(savedTiers.length > 0);
+  const [rows, setRows] = useState<TierRow[]>(() => rowsOf(savedTiers.length ? savedTiers : START_TIERS));
+  // The ranges as typed: every row but the last has a top cost; the last one is "en adelante".
+  const tiers: ProfitTier[] = rows.map((row, index) => ({ up_to: index === rows.length - 1 ? null : num(row.upTo), pct: num(row.pct) }));
+  // With ranges, the flat "normal" kept for older app versions is the highest one (discount and wholesale are checked against each range when pricing).
+  const read = readLevels(byCost ? { ...draft, normal: String(Math.max(...tiers.map((tier) => tier.pct))) } : draft);
+  const setRow = (index: number, change: Partial<TierRow>) => setRows(rows.map((row, at) => (at === index ? { ...row, ...change } : row)));
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if ("error" in read) return setError(read.error);
+    if (byCost) {
+      if (tiers.some((tier) => !(tier.pct >= 0 && tier.pct <= 1000))) return setError("Cada ganancia va de 0% a 1000% del costo.");
+      const tops = tiers.slice(0, -1).map((tier) => Number(tier.up_to));
+      if (tops.some((top, index) => !(top > 0) || (index > 0 && top <= tops[index - 1]))) return setError("Cada rango debe terminar en un costo mayor que el anterior.");
+    }
     setSaved(false);
     save(
-      () => supabase().from("profiles").update({ price_levels: read.levels, margin_pct: marginOnPrice(read.levels.normal) }).eq("id", profile!.id),
+      () =>
+        supabase()
+          .from("profiles")
+          .update({ price_levels: { ...read.levels, normal_tiers: byCost ? tiers : null }, margin_pct: marginOnPrice(read.levels.normal) })
+          .eq("id", profile!.id),
       () => setSaved(true),
     );
   }
@@ -123,8 +190,93 @@ export function PriceLevelsSettings() {
           Valen para todos tus productos; uno en particular puede tener los suyos en Productos → Editar.
         </p>
       </div>
-      <LevelsFields draft={draft} onChange={setDraft} />
-      <LevelsExample levels={"levels" in read ? read.levels : DEFAULT_PRICE_LEVELS} />
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-semibold">Ganancia normal</span>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={`btn ${!byCost ? "btn-on" : ""}`} onClick={() => setByCost(false)}>
+            Mismo %
+          </button>
+          <button type="button" className={`btn ${byCost ? "btn-on" : ""}`} onClick={() => setByCost(true)}>
+            Según el costo
+          </button>
+        </div>
+        {byCost && (
+          <>
+            <p className="text-sm text-muted">
+              Más % en lo barato de hacer y menos en lo caro. Cada producto usa el % del rango donde cae su costo; una pieza que cuesta un poco más nunca te deja
+              menos pesos que el tope del rango anterior.
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {rows.map((row, index) => {
+                const last = index === rows.length - 1;
+                return (
+                  <div key={index} className="flex flex-col gap-1 rounded-lg border border-line p-2">
+                    <span className="text-xs text-muted">{index === 0 ? "Cuesta desde $0" : `Cuesta más de ${money(num(rows[index - 1].upTo))}`}</span>
+                    <div className="flex items-center gap-2 text-sm">
+                      {last ? (
+                        <span className="text-muted">en adelante</span>
+                      ) : (
+                        <>
+                          <span>hasta $</span>
+                          <input
+                            className="input min-w-0 flex-1"
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={row.upTo}
+                            onChange={(event) => setRow(index, { upTo: event.target.value })}
+                            aria-label="Hasta este costo"
+                          />
+                        </>
+                      )}
+                      <input
+                        className="input ml-auto"
+                        style={{ width: "5rem" }}
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step="any"
+                        value={row.pct}
+                        onChange={(event) => setRow(index, { pct: event.target.value })}
+                        aria-label="Ganancia en este rango"
+                      />
+                      <span>%</span>
+                      {rows.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn px-2"
+                          aria-label="Quitar rango"
+                          title="Quitar rango"
+                          onClick={() => setRows(rows.filter((_, at) => at !== index).map((item, at, list) => (at === list.length - 1 ? { ...item, upTo: "" } : item)))}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const tops = rows.slice(0, -1).map((row) => num(row.upTo));
+                  const next = (tops.length ? tops[tops.length - 1] : 0) + 100;
+                  setRows([...rows.slice(0, -1), { upTo: String(next), pct: rows[rows.length - 1].pct }, rows[rows.length - 1]]);
+                }}
+              >
+                + Agregar rango
+              </button>
+            </div>
+            <ProfitTiersExample tiers={tiers} />
+          </>
+        )}
+      </div>
+      <LevelsFields draft={draft} onChange={setDraft} normal={!byCost} />
+      {byCost && <p className="text-xs text-muted">Con descuento y mayoreo nunca pasan de la ganancia normal del rango: si el rango gana menos, bajan a ese %.</p>}
+      <LevelsExample levels={"levels" in read ? (byCost ? priceLevels({ price_levels: { ...read.levels, normal_tiers: tiers } }, null, 100) : read.levels) : DEFAULT_PRICE_LEVELS} />
       {error && (
         <p role="alert" className="error">
           {error}

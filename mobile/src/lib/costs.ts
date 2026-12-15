@@ -1,6 +1,6 @@
 import { boxGrams } from './box-fit';
 import { duration, money, weight } from './format';
-import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product, ResellerMode, ResellerTier } from './types';
+import type { Carrier, Channel, WasteRule, Filament, FilamentUse, Material, MaterialUse, Packaging, Part, Plate, PostProcess, Printer, ProcessUse, Product, ProfitTier, ResellerMode, ResellerTier } from './types';
 
 export type CostBreakdown = {
   filament: number;
@@ -582,9 +582,39 @@ export type PriceLevels = { normal: number; discount: number; wholesale: number;
 
 export const DEFAULT_PRICE_LEVELS: PriceLevels = { normal: 100, discount: 75, wholesale: 50, wholesale_min: 10, list_extra: 0 };
 
-/** The workshop's levels, with what a product sets apart on top (the rest follow the workshop's). */
-export function priceLevels(profile: { price_levels?: Partial<PriceLevels> | null } | null | undefined, product?: { price_levels?: Partial<PriceLevels> | null } | null) {
-  return { ...DEFAULT_PRICE_LEVELS, ...(profile?.price_levels ?? {}), ...(product?.price_levels ?? {}) } as PriceLevels;
+type LevelsOwner = { price_levels?: (Partial<PriceLevels> & { normal_tiers?: ProfitTier[] | null }) | null } | null | undefined;
+
+/** The workshop's ranges of usual profit by production cost, sorted (the open one last); empty when it uses one flat %. */
+export function profitTiers(profile: LevelsOwner): ProfitTier[] {
+  return cleanTiers(profile?.price_levels?.normal_tiers);
+}
+
+/**
+ * The usual profit % for a piece that costs `cost`: its range's %, but never leaving fewer pesos than the top of a
+ * cheaper range does (so a piece that costs a bit more is never sold for less).
+ */
+export function profitAt(tiers: ProfitTier[], cost: number): number {
+  const index = tiers.findIndex((tier) => tier.up_to == null || cost <= tier.up_to + 0.004);
+  const at = index === -1 ? tiers.length - 1 : index;
+  let pct = tiers[at].pct;
+  if (cost > 0) for (const tier of tiers.slice(0, at)) if (tier.up_to != null) pct = Math.max(pct, (tier.up_to * tier.pct) / cost);
+  return Math.round(pct * 100) / 100;
+}
+
+/**
+ * The workshop's levels, with what a product sets apart on top (the rest follow the workshop's). With `cost` and
+ * ranges by cost, the usual profit is the one for that cost (unless the product has its own), and discount and
+ * wholesale never go above it.
+ */
+export function priceLevels(profile: LevelsOwner, product?: { price_levels?: Partial<PriceLevels> | null } | null, cost?: number) {
+  const workshop = { ...(profile?.price_levels ?? {}) };
+  delete workshop.normal_tiers;
+  const levels = { ...DEFAULT_PRICE_LEVELS, ...workshop, ...(product?.price_levels ?? {}) } as PriceLevels;
+  const tiers = profitTiers(profile);
+  if (cost === undefined || !tiers.length || product?.price_levels?.normal != null) return levels;
+  const normal = profitAt(tiers, cost);
+  const discount = Math.min(levels.discount, normal);
+  return { ...levels, normal, discount, wholesale: Math.min(levels.wholesale, discount) };
 }
 
 export type LevelPrices = { list: number; normal: number; discount: number; wholesale: number };

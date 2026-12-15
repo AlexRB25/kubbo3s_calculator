@@ -20,7 +20,7 @@ export default function ProductScreen() {
   const details = costDetailLines(costDetail(product, filaments, printers, kwhPrice, profile?.waste_rules), kwhPrice, product.filaments, filaments);
   const machines = printers.filter((printer) => product.printer_ids.includes(printer.id));
   const box = packaging.find((item) => item.id === product.packaging_id);
-  const levels = priceLevels(profile, product);
+  const levels = priceLevels(profile, product, cost.total);
   const margin = levels.normal;
 
   return (

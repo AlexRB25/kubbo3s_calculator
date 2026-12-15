@@ -30,7 +30,7 @@ export default function ProductsScreen() {
       const shippingAt = (at: number) => shippingFor(channel, carriers, grams, box, at);
       let price = product.prices[channel.id] ?? 0;
       if (!price) {
-        price = suggestedPriceWithShipping(cost, channel, priceLevels(profile, product).normal, shippingAt);
+        price = suggestedPriceWithShipping(cost, channel, priceLevels(profile, product, cost).normal, shippingAt);
         estimated = true;
       }
       return price > 0 ? [unitProfit(price, cost, channel, shippingAt(price))] : [];
