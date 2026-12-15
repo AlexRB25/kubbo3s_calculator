@@ -71,6 +71,16 @@ function PrintForm({ job, onDone }: { job?: PrintJob; onDone: () => void }) {
   const recipeGrams = (filamentId: string) => (recipe.filaments.find((use) => use.filament_id === slotOf(filamentId))?.grams ?? 0) * pieces;
   const recipeMinutes = recipe.minutes * pieces;
 
+  // Grams each filament needs, against what there is. Editing a print gives back what it already took.
+  const usedGrams = (row: UseRow) => (row.grams === "" ? recipeGrams(row.filament_id) : num(row.grams));
+  const need = new Map<string, number>();
+  for (const row of rows) if (row.filament_id) need.set(row.filament_id, (need.get(row.filament_id) ?? 0) + usedGrams(row));
+  const available = (filamentId: string) =>
+    Math.max(filaments.find((filament) => filament.id === filamentId)?.stock_g ?? 0, 0) +
+    (job?.print_job_filaments.filter((use) => use.filament_id === filamentId).reduce((total, use) => total + use.grams, 0) ?? 0);
+  const missing = (filamentId: string) => Math.max((need.get(filamentId) ?? 0) - available(filamentId), 0);
+  const shortages = [...need.keys()].filter((filamentId) => missing(filamentId) > 0.005);
+
   function chooseProduct(next: string) {
     const chosen = products.find((item) => item.id === next);
     setProductId(next);
@@ -90,6 +100,15 @@ function PrintForm({ job, onDone }: { job?: PrintJob; onDone: () => void }) {
     if (plated && !plate && !job?.plate) return setError("Elige qué placa vas a imprimir.");
     const goodPieces = status === "done" ? (good === "" ? pieces : Math.round(num(good))) : 0;
     if (goodPieces > pieces) return setError("No pueden salir más piezas buenas de las que mandaste a imprimir.");
+    if (shortages.length)
+      return setError(
+        `No te alcanza el filamento: ${shortages
+          .map((filamentId) => {
+            const filament = filaments.find((item) => item.id === filamentId);
+            return `${filament ? filamentName(filament) : "Filamento"} (faltan ${weight(missing(filamentId), filament?.kind === "resin")})`;
+          })
+          .join(", ")}. Regístralo con Comprar, Agregar o Arquear en Filamento, o cambia a otro.`,
+      );
 
     save(
       () =>
@@ -246,6 +265,12 @@ function PrintForm({ job, onDone }: { job?: PrintJob; onDone: () => void }) {
               ✕
             </button>
           </div>
+          {row.filament_id && missing(row.filament_id) > 0.005 && (
+            <p className="text-xs text-bad">
+              No alcanza: quedan {weight(available(row.filament_id), filaments.find((item) => item.id === row.filament_id)?.kind === "resin")} y faltan{" "}
+              {weight(missing(row.filament_id), filaments.find((item) => item.id === row.filament_id)?.kind === "resin")}.
+            </p>
+          )}
           {(() => {
             // The product's alternatives for this filament (another brand, the pink version…): one tap to use one.
             const others = filamentOptions(slotOf(row.filament_id), product?.filaments, filaments).filter((filament) => filament.id !== row.filament_id);

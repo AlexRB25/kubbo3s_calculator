@@ -55,6 +55,8 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Ajustes" />
+      {/* Cards flow in columns to use the whole width on big screens; each one keeps its own height. */}
+      <div className="gap-4 lg:columns-2 2xl:columns-3 [&>*]:mb-4 [&>*]:max-w-none [&>*]:break-inside-avoid">
       <CurrencySettings />
       <NumberFormatSettings />
       {/* Keyed by currency: after converting, the forms start again from the converted amounts. */}
@@ -72,6 +74,7 @@ export default function SettingsPage() {
       <WasteRules />
       <QuoteSettings />
       <DeleteAccount />
+      </div>
       <LegalLinks />
     </>
   );
