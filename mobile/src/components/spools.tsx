@@ -23,10 +23,12 @@ export function SpoolsScreen({ kind }: { kind: 'filament' | 'resin' }) {
   const [order, setOrder] = useState<string | null>(null);
   const options = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map((value) => ({ value, label: value }));
   const materialOf = (filament: (typeof filaments)[number]) => filament.material.trim().toUpperCase();
+  // "kingroon" and "Kingroon" are the same brand.
+  const brandOf = (filament: (typeof filaments)[number]) => filament.brand.trim().replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
   const materialOptions = options(filaments.map(materialOf));
-  const brandOptions = options(filaments.filter((filament) => !material || materialOf(filament) === material).map((filament) => filament.brand.trim()));
+  const brandOptions = options(filaments.filter((filament) => !material || materialOf(filament) === material).map(brandOf));
   const shown = filaments
-    .filter((filament) => (!needle || `${filamentName(filament)} ${filament.brand} ${filament.material}`.toLowerCase().includes(needle)) && (!material || materialOf(filament) === material) && (!brand || filament.brand.trim() === brand))
+    .filter((filament) => (!needle || `${filamentName(filament)} ${filament.brand} ${filament.material}`.toLowerCase().includes(needle)) && (!material || materialOf(filament) === material) && (!brand || brandOf(filament) === brand))
     .sort((a, b) => {
       if (order === 'stock-asc') return a.stock_g - b.stock_g;
       if (order === 'stock-desc') return b.stock_g - a.stock_g;

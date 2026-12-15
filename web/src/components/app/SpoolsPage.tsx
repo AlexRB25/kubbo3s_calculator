@@ -45,6 +45,37 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
   );
   const current = editing === "new" ? undefined : (editing ?? undefined);
 
+  // Search, filters and order of the list (only on screen, not saved). Brands are grouped without minding capitals.
+  const [query, setQuery] = useState("");
+  const [materialFilter, setMaterialFilter] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
+  const [order, setOrder] = useState<"" | "name" | "stock-asc" | "stock-desc" | "cost-asc" | "cost-desc">("");
+  const needle = query.trim().toLowerCase();
+  const materialOf = (filament: Filament) => filament.material.trim().toUpperCase();
+  const brandOf = (filament: Filament) => filament.brand.trim().toLowerCase();
+  const materialOptions = [...new Set(filaments.map(materialOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+  const brandOptions = [
+    ...new Map(
+      filaments.filter((filament) => !materialFilter || materialOf(filament) === materialFilter).filter((filament) => brandOf(filament)).map((filament) => [brandOf(filament), filament.brand.trim()]),
+    ),
+  ].sort((a, b) => a[0].localeCompare(b[0], "es"));
+  const filtering = Boolean(needle || materialFilter || brandFilter);
+  const shown = filaments
+    .filter(
+      (filament) =>
+        (!needle || `${filamentName(filament)} ${filament.color} ${filament.brand} ${filament.material}`.toLowerCase().includes(needle)) &&
+        (!materialFilter || materialOf(filament) === materialFilter) &&
+        (!brandFilter || brandOf(filament) === brandFilter),
+    )
+    .sort((a, b) => {
+      if (order === "stock-asc") return a.stock_g - b.stock_g;
+      if (order === "stock-desc") return b.stock_g - a.stock_g;
+      if (order === "cost-asc") return costPerGram(a) - costPerGram(b);
+      if (order === "cost-desc") return costPerGram(b) - costPerGram(a);
+      if (order === "name") return filamentName(a).localeCompare(filamentName(b), "es");
+      return 0;
+    });
+
   return (
     <>
       <PageHeader title={resin ? "Resina" : "Filamento"}>
@@ -75,6 +106,70 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
             <Stat label="En existencia" value={weight(totalStock, resin)} />
             <Stat label="Valor del inventario" value={money(totalValue)} />
           </section>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              className="input w-full sm:w-64"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Buscar: color, marca, material…"
+              aria-label={resin ? "Buscar resina" : "Buscar filamento"}
+            />
+            {materialOptions.length > 1 && (
+              <select
+                className="input w-auto"
+                value={materialFilter}
+                onChange={(event) => {
+                  setMaterialFilter(event.target.value);
+                  setBrandFilter("");
+                }}
+                aria-label="Filtrar por material"
+              >
+                <option value="">Todos los materiales</option>
+                {materialOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {brandOptions.length > 1 && (
+              <select className="input w-auto" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)} aria-label="Filtrar por marca">
+                <option value="">Todas las marcas</option>
+                {brandOptions.map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select className="input w-auto" value={order} onChange={(event) => setOrder(event.target.value as typeof order)} aria-label="Ordenar">
+              <option value="">Orden normal</option>
+              <option value="name">Por nombre (A-Z)</option>
+              <option value="stock-asc">Existencia: menos primero</option>
+              <option value="stock-desc">Existencia: más primero</option>
+              <option value="cost-asc">Costo: más barato primero</option>
+              <option value="cost-desc">Costo: más caro primero</option>
+            </select>
+            {filtering && (
+              <>
+                <span className="text-sm text-muted">
+                  {shown.length} de {filaments.length}
+                </span>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setQuery("");
+                    setMaterialFilter("");
+                    setBrandFilter("");
+                  }}
+                >
+                  Quitar filtros
+                </button>
+              </>
+            )}
+          </div>
+          {filtering && shown.length === 0 && <Empty>Nada coincide con estos filtros.</Empty>}
           <TableCard>
             <table className="table">
               <thead>
@@ -88,7 +183,7 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
                 </tr>
               </thead>
               <tbody>
-                {filaments.map((filament) => (
+                {shown.map((filament) => (
                   <tr key={filament.id}>
                     <td>
                       <span className="flex items-center gap-3">

@@ -62,7 +62,8 @@ export const filamentItem = (filament: Filament): Item => ({
   fromPurchases: filament.avg_cost_per_g > 0,
   low: filament.stock_g <= filament.low_stock_g,
   supplierId: filament.supplier_id,
-  brand: filament.brand.trim(),
+  // "kingroon" and "Kingroon" are the same brand: first letter of each word in capitals.
+  brand: filament.brand.trim().replace(/(^|\s)\S/g, (letter) => letter.toUpperCase()),
   material: filament.material.trim(),
 });
 
