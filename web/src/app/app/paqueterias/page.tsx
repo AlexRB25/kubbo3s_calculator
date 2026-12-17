@@ -111,11 +111,12 @@ function CarrierForm({ carrier, onDone }: { carrier?: Carrier; onDone: () => voi
         </button>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="table table-scroll w-max text-sm">
-          <thead>
+      {/* Scrolls inside the window both ways; the prices row and the weight column stay in view. */}
+      <div className="max-h-[65vh] overflow-auto rounded-lg border border-line">
+        <table className="table table-scroll w-max text-sm [&_td]:py-1 [&_th]:py-1.5">
+          <thead className="sticky top-0 z-20 bg-panel">
             <tr>
-              <th>Peso hasta (kg)</th>
+              <th className="sticky left-0 z-20 bg-panel">Peso hasta (kg)</th>
               {Array.from({ length: columns }, (_, column) => (
                 <th key={column} className="num">
                   {draft.prices.length ? (
@@ -147,7 +148,7 @@ function CarrierForm({ carrier, onDone }: { carrier?: Carrier; onDone: () => voi
           <tbody>
             {draft.weights.map((weight, row) => (
               <tr key={row}>
-                <td>
+                <td className="sticky left-0 z-10 bg-panel">
                   <input
                     className="input px-2 py-1"
                     style={{ width: "6rem", minWidth: "6rem" }}
@@ -296,7 +297,7 @@ export default function CarriersPage() {
       )}
 
       {editing && (
-        <Modal wide title={editing === "new" ? "Nueva paquetería" : editing.name} onClose={() => setEditing(null)}>
+        <Modal wide="full" title={editing === "new" ? "Nueva paquetería" : editing.name} onClose={() => setEditing(null)}>
           <CarrierForm carrier={editing === "new" ? undefined : editing} onDone={() => setEditing(null)} />
         </Modal>
       )}

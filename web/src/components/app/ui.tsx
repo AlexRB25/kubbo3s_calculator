@@ -43,7 +43,7 @@ export function TableCard({ children }: PropsWithChildren) {
   return <div className="card overflow-x-auto p-0">{children}</div>;
 }
 
-export function Modal({ title, onClose, wide, children }: PropsWithChildren<{ title: string; onClose: () => void; wide?: boolean | "xl" }>) {
+export function Modal({ title, onClose, wide, children }: PropsWithChildren<{ title: string; onClose: () => void; wide?: boolean | "xl" | "full" }>) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -58,7 +58,7 @@ export function Modal({ title, onClose, wide, children }: PropsWithChildren<{ ti
         role="dialog"
         aria-modal
         aria-label={title}
-        className={`card my-8 flex w-full min-w-0 flex-col gap-4 ${wide === "xl" ? "max-w-6xl" : wide ? "max-w-3xl" : "max-w-lg"}`}
+        className={`card my-8 flex w-full min-w-0 flex-col gap-4 ${wide === "full" ? "max-w-[min(96vw,120rem)]" : wide === "xl" ? "max-w-6xl" : wide ? "max-w-3xl" : "max-w-lg"}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
