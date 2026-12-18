@@ -10,7 +10,7 @@ import { imageUrl, supabase, uploadProductImage } from "@/lib/supabase";
 import type { CatalogFilament, Filament } from "@/lib/types";
 import { ColorsField, Swatch } from "./Swatch";
 
-const MATERIALS = ["PLA", "PLA Basic", "PLA+", "PLA Silk", "Silk PLA+", "PLA Matte", "PETG", "Rapid PETG", "ABS", "ASA", "TPU", "Shoe3D", "PC", "Nylon"];
+const MATERIALS = ["PLA", "PLA Basic", "PLA+", "ECO PLA+", "PLA Silk", "Silk PLA+", "PLA Matte", "PETG", "Rapid PETG", "ABS", "ASA", "TPU", "Shoe3D", "PC", "Nylon"];
 const RESINS = ["Resina estándar", "Resina ABS-Like", "Resina lavable con agua", "Resina 8K", "Resina Tough", "Resina flexible", "Resina calcinable", "Resina dental"];
 
 /** Picks a filament from the Kubbo catalog: search by brand, material or colour. */

@@ -9,7 +9,7 @@ import { brandOptions } from '@/lib/labels';
 import { supabase } from '@/lib/supabase';
 import { useData, useSave } from '@/store/data';
 
-const MATERIALS = ['PLA', 'PLA Basic', 'PLA+', 'Silk PLA+', 'PETG', 'Rapid PETG', 'ABS', 'ASA', 'TPU', 'Shoe3D'];
+const MATERIALS = ['PLA', 'PLA Basic', 'PLA+', 'ECO PLA+', 'PLA Silk', 'Silk PLA+', 'PLA Matte', 'PETG', 'Rapid PETG', 'ABS', 'ASA', 'TPU', 'Shoe3D', 'PC', 'Nylon'];
 const RESINS = ['Resina estándar', 'Resina ABS-Like', 'Resina lavable con agua', 'Resina 8K', 'Resina Tough', 'Resina flexible', 'Resina calcinable', 'Resina dental'];
 
 const SWATCHES = [
