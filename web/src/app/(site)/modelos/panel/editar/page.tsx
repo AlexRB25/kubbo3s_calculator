@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState, type ChangeEvent } from "react";
 import { MarketPanel } from "@/components/market/Panel";
 import { Price } from "@/components/Price";
 import { CATEGORIES, fileSize, MAX_FILE_MB, MAX_IMAGE_MB, mediaUrl, MODEL_EXTENSIONS, safeFileName, type Model, type ModelFile } from "@/lib/market";
-import { supabase } from "@/lib/supabase";
+import { noRoomFor, supabase, uploadErrorText } from "@/lib/supabase";
 
 export default function EditModelPage() {
   return (
@@ -83,8 +83,13 @@ function Editor({ userId }: { userId: string }) {
       setUploading(file.name);
       const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
       const path = `${folder}/foto-${Date.now()}-${random()}.${extension}`;
+      const full = await noRoomFor(file.size);
+      if (full) {
+        setError(full);
+        break;
+      }
       const { error: failed } = await supabase().storage.from("model-media").upload(path, file, { contentType: file.type });
-      if (failed) setError(`No se subió ${file.name}: ${failed.message}`);
+      if (failed) setError(`No se subió ${file.name}: ${uploadErrorText(failed.message)}`);
       else added.push(path);
     }
     setUploading("");
@@ -109,8 +114,13 @@ function Editor({ userId }: { userId: string }) {
       setUploading(file.name);
       // The original name is kept for the buyer; the storage key gets a short tail so two files never collide.
       const path = `${folder}/${random()}-${name}`;
+      const full = await noRoomFor(file.size);
+      if (full) {
+        setError(full);
+        break;
+      }
       const { error: failed } = await supabase().storage.from("model-files").upload(path, file, { contentType: "application/octet-stream" });
-      if (failed) setError(`No se subió ${file.name}: ${failed.message}`);
+      if (failed) setError(`No se subió ${file.name}: ${uploadErrorText(failed.message)}`);
       else added.push({ path, name, size: file.size });
     }
     setUploading("");

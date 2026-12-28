@@ -3652,3 +3652,131 @@ grant select, insert, update, delete on public.spool_models to authenticated;
 drop trigger if exists guard_shop_role on public.spool_models;
 create trigger guard_shop_role before delete on public.spool_models
   for each row execute function public.guard_shop_role('data');
+
+-- ───────────────────────── Espacio por plan (2026-12-28) ─────────────────────────
+-- 1) Límites nuevos: Gratis 50 MB, Maker 1 GB, Taller 5 GB, Fábrica 20 GB.
+-- 2) Ahora cuenta TODO lo que sube cada usuario (no solo Mis archivos): fotos de productos, Mis archivos,
+--    modelos y fotos del marketplace, fotos de equipos y escaneos. No cuentan reportes ni reclamos.
+-- 3) Al llenarse su espacio, Supabase ya no le deja subir más a esos buckets.
+-- 4) Borra las filas de Mis archivos cuyo archivo ya no existe (después de borrar archivos a mano en Storage).
+-- Se puede correr varias veces.
+
+update public.plans set storage_mb = case id
+    when 'free' then 50
+    when 'maker' then 1024
+    when 'taller' then 5120
+    when 'fabrica' then 20480
+  end
+where id in ('free', 'maker', 'taller', 'fabrica');
+
+-- Bytes que ocupa un usuario: todo lo que hay en su carpeta <user_id>/ de los buckets que cuentan.
+create or replace function public.storage_used(uid uuid) returns bigint
+language sql stable security definer set search_path = '' as $$
+  select coalesce(sum((o.metadata ->> 'size')::bigint), 0)::bigint
+  from storage.objects o
+  where o.bucket_id in ('user-files', 'products', 'model-files', 'model-media', 'equipment', 'scans')
+    and o.name like uid::text || '/%';
+$$;
+revoke all on function public.storage_used(uuid) from public, anon, authenticated;
+
+-- Bytes que le quedan al usuario que llama; vacío (null) = sin límite.
+create or replace function public.storage_left() returns bigint
+language sql stable security definer set search_path = '' as $$
+  select case when p.storage_mb is null then null
+    else greatest(p.storage_mb::bigint * 1048576 - public.storage_used(auth.uid()), 0) end
+  from public.plan_of(auth.uid()) p
+  where auth.uid() is not null;
+$$;
+revoke all on function public.storage_left() from public, anon;
+grant execute on function public.storage_left() to authenticated;
+
+-- Sin espacio no se sube nada más a los buckets que cuentan (las apps avisan antes con storage_left()).
+drop policy if exists kubbo_storage_quota on storage.objects;
+create policy kubbo_storage_quota on storage.objects as restrictive for insert to authenticated
+  with check (
+    bucket_id not in ('user-files', 'products', 'model-files', 'model-media', 'equipment', 'scans')
+    or coalesce(public.storage_left(), 1) > 0);
+
+-- Mis archivos: el límite ahora es el espacio total del usuario.
+create or replace function public.enforce_plan_limits() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  plan public.plans;
+  used bigint;
+  cap int;
+  what text;
+begin
+  plan := public.plan_of(new.user_id);
+  if plan.id is null then
+    return new;
+  end if;
+  if tg_table_name = 'user_files' then
+    -- El archivo ya se subió antes de su fila: se cuenta una sola vez.
+    if plan.storage_mb is not null
+      and public.storage_used(new.user_id)
+        - coalesce((select (o.metadata ->> 'size')::bigint from storage.objects o
+                    where o.bucket_id = 'user-files' and o.name = new.path), 0)
+        + new.size > plan.storage_mb::bigint * 1048576 then
+      raise exception using errcode = 'P0001', message = format(
+        'Tu plan %s incluye %s MB para tus archivos y fotos, y este archivo ya no cabe. Borra archivos que no uses o mejora tu plan en la página de precios de Kubbo3D.',
+        plan.name, plan.storage_mb);
+    end if;
+    return new;
+  end if;
+  if tg_table_name = 'products' then
+    cap := plan.max_products;
+    what := 'productos';
+    if cap is not null then
+      select count(*) into used from public.products where user_id = new.user_id;
+    end if;
+  else
+    cap := plan.max_printers;
+    what := 'impresoras';
+    if cap is not null then
+      select count(*) into used from public.printers where user_id = new.user_id;
+    end if;
+  end if;
+  if cap is not null and used >= cap then
+    raise exception using errcode = 'P0001', message = format(
+      'Tu plan %s permite hasta %s %s. Mejora tu plan en la página de precios de Kubbo3D para agregar más.', plan.name, cap, what);
+  end if;
+  return new;
+end $$;
+
+-- «Mi plan» muestra el espacio total usado.
+create or replace function public.my_plan() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'plan', to_jsonb(p),
+    'subscription', (
+      select to_jsonb(s) - 'user_id' from public.subscriptions s
+      where s.user_id = auth.uid() and s.status <> 'pending'
+      order by case when s.source = 'admin'
+                 then s.status = 'authorized' and (s.lifetime or s.paid_until > now())
+                 else s.status = 'authorized' or s.paid_until > now() end desc,
+               s.created_at desc
+      limit 1),
+    'usage', jsonb_build_object(
+      'products', (select count(*) from public.products where user_id = auth.uid()),
+      'printers', (select count(*) from public.printers where user_id = auth.uid()),
+      'tool_runs_month', (
+        select count(*) from public.tool_runs
+        where user_id = auth.uid()
+          and created_at >= (date_trunc('month', now() at time zone 'America/Mexico_City') at time zone 'America/Mexico_City')),
+      'tool_downloads_month', (
+        select count(*) from public.tool_downloads
+        where user_id = auth.uid()
+          and created_at >= (date_trunc('month', now() at time zone 'America/Mexico_City') at time zone 'America/Mexico_City')),
+      'storage_mb', round(public.storage_used(auth.uid()) / 1048576.0, 1)))
+  from public.plan_of(auth.uid()) p
+  where auth.uid() is not null;
+$$;
+revoke execute on function public.my_plan() from public, anon;
+grant execute on function public.my_plan() to authenticated;
+
+-- Filas de Mis archivos cuyo archivo ya se borró en Storage.
+delete from public.user_files f
+where not exists (select 1 from storage.objects o where o.bucket_id = 'user-files' and o.name = f.path);
+update public.user_files f set thumb_path = null
+where f.thumb_path is not null
+  and not exists (select 1 from storage.objects o where o.bucket_id = 'user-files' and o.name = f.thumb_path);

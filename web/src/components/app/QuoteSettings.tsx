@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FieldsForm, type FieldDef } from "@/components/app/ui";
 import { useData, useSave } from "@/lib/data";
-import { supabase } from "@/lib/supabase";
+import { noRoomFor, supabase, uploadErrorText } from "@/lib/supabase";
 import type { QuoteSettings as Settings } from "@/lib/types";
 
 const FIELDS: FieldDef[] = [
@@ -33,12 +33,14 @@ export function QuoteSettings() {
   async function upload(file: File) {
     if (!profile || !shop) return;
     if (file.size > 2 * 1024 * 1024) return window.alert("El logo debe pesar menos de 2 MB.");
+    const full = await noRoomFor(file.size);
+    if (full) return window.alert(full);
     setUploading(true);
     const extension = file.name.split(".").pop()?.toLowerCase() || "png";
     const path = `${shop.shop_id}/logo-${Date.now()}.${extension}`;
     const uploaded = await supabase().storage.from("products").upload(path, file, { contentType: file.type || "image/png" });
     setUploading(false);
-    if (uploaded.error) return window.alert(`No se pudo subir el logo: ${uploaded.error.message}`);
+    if (uploaded.error) return window.alert(`No se pudo subir el logo: ${uploadErrorText(uploaded.error.message)}`);
     const old = settings.logo_path;
     save(() => write({ ...settings, logo_path: path }), () => {
       if (old) supabase().storage.from("products").remove([old]);

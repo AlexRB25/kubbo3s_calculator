@@ -33,8 +33,18 @@ export async function uploadProductImage(userId: string, uri: string, mimeType =
   const body = await (await fetch(uri)).arrayBuffer();
   // Several photos can go up in the same millisecond: a random tail keeps their names apart.
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  // Each plan has room for the user's files and photos (plans.storage_mb).
+  const left = await supabase.rpc('storage_left');
+  if (!left.error && left.data !== null && left.data !== undefined && body.byteLength > Number(left.data)) {
+    return { path, error: { message: noRoomText(Number(left.data)) } };
+  }
   const { error } = await supabase.storage.from('products').upload(path, body, { contentType: mimeType });
-  return { path, error };
+  // Storage refuses an upload with a row-level security error once the plan's room is full.
+  return { path, error: error && { ...error, message: /row-level security|violates/i.test(error.message) ? noRoomText(0) : error.message } };
+}
+
+function noRoomText(left: number) {
+  return `Ya no te cabe en el espacio de tu plan (te quedan ${Math.max(0, left / 1048576).toFixed(1)} MB). Borra fotos que no uses o mejora tu plan.`;
 }
 
 /** Supabase auth error codes → message for the user. */

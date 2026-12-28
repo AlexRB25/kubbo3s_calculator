@@ -39,12 +39,30 @@ export function imageUrl(path: string | null) {
   return path ? `${url}/storage/v1/object/public/products/${path}` : null;
 }
 
+/**
+ * Each plan has room for the user's files and photos (plans.storage_mb). Answers why `bytes` more do not
+ * fit, or "" when they do (or the room cannot be read: the database still refuses what does not fit).
+ */
+export async function noRoomFor(bytes: number): Promise<string> {
+  const { data, error } = await supabase().rpc("storage_left");
+  if (error || data === null || data === undefined || bytes <= Number(data)) return "";
+  return noRoomText(Number(data));
+}
+
+const noRoomText = (left: number) =>
+  `Ya no te cabe en el espacio de tu plan (te quedan ${Math.max(0, left / 1048576).toFixed(1)} MB). Borra archivos o fotos que no uses o mejora tu plan.`;
+
+/** Storage refuses an upload with a row-level security error once the plan's room is full. */
+export const uploadErrorText = (message: string) => (/row-level security|violates/i.test(message) ? noRoomText(0) : message);
+
 /** Uploads a photo to the user's folder of the `products` bucket and returns its path. */
 export async function uploadProductImage(userId: string, file: File) {
   // Several photos can go up in the same millisecond: a random tail keeps their names apart.
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const full = await noRoomFor(file.size);
+  if (full) return { path, error: { message: full } };
   const { error } = await supabase().storage.from("products").upload(path, file, { contentType: file.type });
-  return { path, error };
+  return { path, error: error && { ...error, message: uploadErrorText(error.message) } };
 }
 
 /** Supabase auth error codes → message for the user (same wording as the mobile app). */

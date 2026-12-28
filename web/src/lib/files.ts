@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { noRoomFor, supabase, uploadErrorText } from "./supabase";
 
 // "Mis archivos": the user's library of 3D models and images, shared with the Kubbo3D tools
 // (table user_files + private bucket user-files, see supabase/schema.sql).
@@ -44,6 +44,8 @@ export async function saveFile(file: File, userId: string): Promise<UserFile | n
   const db = supabase();
   const existing = await db.from("user_files").select("*").eq("name", file.name).eq("size", file.size).limit(1).maybeSingle();
   if (existing.data) return existing.data;
+  const full = await noRoomFor(file.size);
+  if (full) throw new Error(full);
   const safe = file.name
     .normalize("NFD")
     .replace(/[^\w.-]+/g, "_")
@@ -52,7 +54,7 @@ export async function saveFile(file: File, userId: string): Promise<UserFile | n
   const upload = await db.storage.from(BUCKET).upload(path, file, {
     contentType: file.type || "application/octet-stream",
   });
-  if (upload.error) throw new Error(`No se pudo guardar ${file.name}: ${upload.error.message}`);
+  if (upload.error) throw new Error(`No se pudo guardar ${file.name}: ${uploadErrorText(upload.error.message)}`);
   const row = await db
     .from("user_files")
     .insert({

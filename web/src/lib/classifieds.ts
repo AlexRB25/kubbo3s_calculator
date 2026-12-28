@@ -1,5 +1,5 @@
 import type { Currency } from "./currency";
-import { supabase } from "./supabase";
+import { noRoomFor, supabase, uploadErrorText } from "./supabase";
 
 // Equipment users sell to each other and technicians who offer their services (see supabase/schema.sql).
 // Kubbo3D only shows them: buyers and clients talk to them by WhatsApp.
@@ -119,8 +119,10 @@ export async function uploadEquipmentImage(userId: string, file: File) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return { path: "", error: { message: `${file.name} no es una foto JPG, PNG o WEBP.` } };
   const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
   const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+  const full = await noRoomFor(file.size);
+  if (full) return { path: "", error: { message: full } };
   const { error } = await supabase().storage.from("equipment").upload(path, file, { contentType: file.type });
-  return { path, error };
+  return { path, error: error && { message: uploadErrorText(error.message) } };
 }
 
 /** The number as typed ("+52 1 55 1234 5678") with digits only, or "" when it cannot be a WhatsApp number. */
