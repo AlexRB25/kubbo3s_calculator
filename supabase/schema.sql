@@ -3654,7 +3654,7 @@ create trigger guard_shop_role before delete on public.spool_models
   for each row execute function public.guard_shop_role('data');
 
 -- ───────────────────────── Espacio por plan (2026-12-28) ─────────────────────────
--- 1) Límites nuevos: Gratis 50 MB, Maker 1 GB, Taller 5 GB, Fábrica 20 GB.
+-- 1) Límites nuevos: Gratis 100 MB, Maker 1 GB, Taller 5 GB, Fábrica 20 GB.
 -- 2) Ahora cuenta TODO lo que sube cada usuario (no solo Mis archivos): fotos de productos, Mis archivos,
 --    modelos y fotos del marketplace, fotos de equipos y escaneos. No cuentan reportes ni reclamos.
 -- 3) Al llenarse su espacio, Supabase ya no le deja subir más a esos buckets.
@@ -3662,7 +3662,7 @@ create trigger guard_shop_role before delete on public.spool_models
 -- Se puede correr varias veces.
 
 update public.plans set storage_mb = case id
-    when 'free' then 50
+    when 'free' then 100
     when 'maker' then 1024
     when 'taller' then 5120
     when 'fabrica' then 20480
