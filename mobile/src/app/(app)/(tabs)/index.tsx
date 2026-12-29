@@ -52,7 +52,7 @@ export default function HomeScreen() {
   });
 
   return (
-    <Screen>
+    <Screen banner>
       <ErrorText>{error}</ErrorText>
       {profile?.business_name ? <Heading>{profile.business_name}</Heading> : null}
 

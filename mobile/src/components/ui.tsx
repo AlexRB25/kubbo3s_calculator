@@ -20,13 +20,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AdBanner } from '@/components/ad-banner';
 import { Colors, Radius, Spacing, themed } from '@/constants/theme';
 import { useData } from '@/store/data';
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 
-/** Scrolling page body. Pull down to re-read everything from the server. */
-export function Screen({ children }: PropsWithChildren) {
+/** Scrolling page body. Pull down to re-read everything from the server. `banner` adds the free plan's ad at the bottom. */
+export function Screen({ children, banner }: PropsWithChildren<{ banner?: boolean }>) {
   const { reload } = useData();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -44,6 +45,7 @@ export function Screen({ children }: PropsWithChildren) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.accent} />}>
         {children}
       </ScrollView>
+      {banner ? <AdBanner /> : null}
     </KeyboardAvoidingView>
   );
 }

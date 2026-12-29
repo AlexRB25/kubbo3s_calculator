@@ -82,7 +82,7 @@ export default function LearnScreen() {
   }, []);
 
   return (
-    <Screen>
+    <Screen banner>
       <Chips
         options={[
           { value: 'cursos', label: 'Cursos' },

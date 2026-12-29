@@ -43,7 +43,7 @@ export default function ProductsScreen() {
   }
 
   return (
-    <Screen>
+    <Screen banner>
       <Button icon="add" label="Nuevo producto" onPress={() => router.push('/producto/form')} />
       <Button variant="secondary" icon="document-attach" label="Carga rápida (Excel)" onPress={() => router.push('/producto/importar')} />
       {(resellersUsed || trialReseller !== '') && products.length > 0 && (

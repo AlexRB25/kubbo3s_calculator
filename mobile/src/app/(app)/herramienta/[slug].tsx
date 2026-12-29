@@ -11,6 +11,7 @@ import { Button, Card, Chips, Empty, ErrorText, Field, Muted, Row, Screen, Selec
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { num } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
+import { useAds } from '@/store/ads';
 import CATALOG from '@/lib/tools-catalog.json';
 
 type Params = Record<string, number | string | boolean>;
@@ -61,6 +62,15 @@ export default function ToolScreen() {
   const [pieces, setPieces] = useState<ResultPiece[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [result, setResult] = useState<{ id: string; claimed: boolean } | null>(null);
+  const { enabled: adsOn, showInterstitial } = useAds();
+  const adShown = useRef(false);
+
+  // Free plan: a full-screen ad when the tool opens (once per visit).
+  useEffect(() => {
+    if (!adsOn || adShown.current) return;
+    adShown.current = true;
+    void showInterstitial();
+  }, [adsOn, showInterstitial]);
 
   // Which fields show depends on the others (the engine knows the rules of each tool).
   useEffect(() => {

@@ -90,7 +90,7 @@ export default function QuickCalculatorScreen() {
   }
 
   return (
-    <Screen>
+    <Screen banner>
       <Muted>Calcula el precio de una pieza sin crear un producto. Si te lo encargan, conviértelo en cotización.</Muted>
 
       <Card>

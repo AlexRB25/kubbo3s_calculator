@@ -66,6 +66,15 @@
         {
           "motionPermission": "Kubbo3D usa el movimiento del teléfono para guiarte mientras escaneas un objeto en 3D."
         }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-4677435818964998~7072096103",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "delayAppMeasurementInit": true,
+          "userTrackingUsageDescription": "Kubbo3D usa este identificador para mostrarte anuncios más relevantes en el plan Gratis."
+        }
       ]
     ],
     "experiments": {

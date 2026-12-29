@@ -8,6 +8,7 @@ import { ErrorText, ListItem, Muted, Screen, type IconName } from '@/components/
 import { Colors } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
 import CATALOG from '@/lib/tools-catalog.json';
+import { useAds } from '@/store/ads';
 
 /** The calculator's web site: it makes the one-time link that opens a tool already signed in. */
 const WEB_URL = (process.env.EXPO_PUBLIC_WEB_URL || 'https://calculator.kubbo3d.com').replace(/\/$/, '');
@@ -57,12 +58,15 @@ const MARKET: { page: string; name: string; tagline: string; icon: IconName }[] 
 export default function ToolsScreen() {
   const [opening, setOpening] = useState('');
   const [error, setError] = useState('');
+  const { showInterstitial } = useAds();
 
   /** A tool (its slug) or a marketplace page ("/modelos…"). */
   async function open(slug: string) {
     setError('');
     if (!WEB_URL) return setError('Falta configurar EXPO_PUBLIC_WEB_URL (la dirección de la calculadora web).');
     setOpening(slug || 'inicio');
+    // Free plan: a full-screen ad before a web tool opens (not before the model pages).
+    if (!slug.startsWith('/')) await showInterstitial();
     const target = slug.startsWith('/') ? { page: slug } : { tool: slug };
     try {
       const { data } = await supabase.auth.getSession();
@@ -86,7 +90,7 @@ export default function ToolsScreen() {
   }
 
   return (
-    <Screen>
+    <Screen banner>
       <Muted>Elige una foto o un archivo 3D, ajusta y guarda el STL o el 3MF. Funcionan en tu teléfono, sin internet.</Muted>
       {error ? <ErrorText>{error}</ErrorText> : null}
       <ListItem

@@ -10,7 +10,7 @@ export default function SalesScreen() {
   const { error, save } = useSave();
 
   return (
-    <Screen>
+    <Screen banner>
       <Button variant="money" icon="cash" label="Registrar venta" onPress={() => router.push('/venta/nueva')} />
       <ErrorText>{error}</ErrorText>
       {sales.length === 0 ? (

@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { Button, ErrorText, Loading } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
+import { AdsProvider } from '@/store/ads';
 import { DataProvider, useData } from '@/store/data';
 import { useSession } from '@/store/session';
 
@@ -19,7 +20,7 @@ function Gate({ children }: { children: ReactNode }) {
       </View>
     );
   }
-  return children;
+  return <AdsProvider>{children}</AdsProvider>;
 }
 
 export default function AppLayout() {

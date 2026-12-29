@@ -15,7 +15,7 @@ export default function PrintsScreen() {
   const { jobs, printers } = useData();
 
   return (
-    <Screen>
+    <Screen banner>
       <Button icon="print" label="Mandar a imprimir" onPress={() => router.push('/impresion/nueva')} />
       {jobs.length === 0 && (
         <Empty icon="print-outline" text="Registra cada impresión: el filamento que consume se descuenta solo y las piezas buenas entran a tu stock." />

@@ -17,7 +17,7 @@ export default function QuotesScreen() {
   const missingSchema = profile && profile.quote_settings === undefined;
 
   return (
-    <Screen>
+    <Screen banner>
       <Row>
         <Button style={{ flex: 1 }} variant="secondary" icon="calculator" label="Cálculo rápido" onPress={() => router.push('/calculadora')} />
         <Button style={{ flex: 1 }} icon="add" label="Nueva" disabled={!!missingSchema} onPress={() => router.push('/cotizaciones/form')} />

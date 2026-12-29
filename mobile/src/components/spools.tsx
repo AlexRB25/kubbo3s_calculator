@@ -41,7 +41,7 @@ export function SpoolsScreen({ kind }: { kind: 'filament' | 'resin' }) {
   const per = resin ? 'litro' : 'kg';
 
   return (
-    <Screen>
+    <Screen banner>
       <Row>
         {!resin && <Button style={{ flex: 1 }} icon="albums" label="Del catálogo" onPress={() => router.push('/filamento/catalogo')} />}
         <Button
