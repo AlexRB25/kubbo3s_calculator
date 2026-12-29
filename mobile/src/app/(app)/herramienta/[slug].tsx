@@ -62,7 +62,9 @@ export default function ToolScreen() {
   const [pieces, setPieces] = useState<ResultPiece[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [result, setResult] = useState<{ id: string; claimed: boolean } | null>(null);
-  const { enabled: adsOn, showInterstitial } = useAds();
+  const { enabled: adsOn, showInterstitial, watchForDownload } = useAds();
+  /** The month's downloads ran out: the free plan may watch a video for one more. */
+  const [outOfDownloads, setOutOfDownloads] = useState(false);
   const adShown = useRef(false);
 
   // Free plan: a full-screen ad when the tool opens (once per visit).
@@ -168,16 +170,39 @@ export default function ToolScreen() {
   }
 
   /** The first download of a result counts against the plan (trying is free); later ones of it do not. */
-  async function claim() {
+  async function claim(quiet = false) {
     if (!result) return false;
     if (result.claimed) return true;
     const { error: failed } = await supabase.rpc('claim_download', { p_result: result.id, p_tool: tool!.slug });
     if (failed && !(failed.code === 'PGRST202' || /claim_download/.test(failed.message))) {
-      setError(failed.message);
+      const out = /Ya descargaste/.test(failed.message);
+      setOutOfDownloads(out);
+      if (!quiet) setError(out && adsOn ? `${failed.message} O mira un video y gana 1 descarga más.` : failed.message);
       return false;
     }
+    setOutOfDownloads(false);
     setResult({ ...result, claimed: true });
     return true;
+  }
+
+  /** Free plan: a rewarded video gives one more download; Google tells the server, which takes a few seconds. */
+  async function watchVideo() {
+    setError('');
+    const watched = await watchForDownload();
+    if (!watched) return setError('El video no se vio completo o no hay videos disponibles ahora. Intenta en un momento.');
+    setBusy('Sumando tu descarga…');
+    try {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await new Promise((wait) => setTimeout(wait, 2500));
+        if (await claim(true)) {
+          Alert.alert('¡Listo!', 'Ganaste 1 descarga. Ya puedes guardar tu resultado.');
+          return;
+        }
+      }
+      setError('Google todavía no confirma el video. Intenta guardar otra vez en un minuto.');
+    } finally {
+      setBusy('');
+    }
   }
 
   async function save(kind: 'stl' | 'stl-all' | '3mf', index?: number) {
@@ -290,6 +315,9 @@ export default function ToolScreen() {
       )}
 
       <ErrorText>{error}</ErrorText>
+      {adsOn && outOfDownloads && pieces && !busy ? (
+        <Button icon="play-circle" variant="secondary" label="Ver un video y ganar 1 descarga" onPress={watchVideo} />
+      ) : null}
       {busy ? <Muted style={{ textAlign: 'center' }}>{busy}</Muted> : null}
       {has && <Button icon="color-wand" label={pieces ? 'Calcular otra vez' : 'Calcular'} loading={!!busy} disabled={!ready} onPress={run} />}
 

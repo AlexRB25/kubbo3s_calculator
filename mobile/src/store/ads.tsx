@@ -1,5 +1,5 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import mobileAds, { AdEventType, AdsConsent, InterstitialAd } from 'react-native-google-mobile-ads';
+import mobileAds, { AdEventType, AdsConsent, InterstitialAd, RewardedAd, RewardedAdEventType } from 'react-native-google-mobile-ads';
 
 import { AD_UNITS, INTERSTITIAL_GAP_MS } from '@/lib/ads';
 import { supabase } from '@/lib/supabase';
@@ -10,16 +10,21 @@ type AdsState = {
   enabled: boolean;
   /** Shows a full-screen ad if one is ready (and none was shown lately); resolves once it is closed. */
   showInterstitial: () => Promise<void>;
+  /**
+   * Loads and shows a rewarded video. Resolves true when it was watched to the end; Google then tells the
+   * web server, which adds one download this month (it can take a few seconds to count).
+   */
+  watchForDownload: () => Promise<boolean>;
 };
 
-const AdsContext = createContext<AdsState>({ enabled: false, showInterstitial: async () => {} });
+const AdsContext = createContext<AdsState>({ enabled: false, showInterstitial: async () => {}, watchForDownload: async () => false });
 
 export function useAds(): AdsState {
   return use(AdsContext);
 }
 
 /** Ads only for the free plan. Collaborators of someone else's shop never see them (only paid plans have collaborators). */
-export function AdsProvider({ children }: { children: ReactNode }) {
+export function AdsProvider({ userId, children }: { userId: string; children: ReactNode }) {
   const { shop } = useData();
   const ownShop = !shop || shop.role === 'owner';
   const [free, setFree] = useState(false);
@@ -115,5 +120,23 @@ export function AdsProvider({ children }: { children: ReactNode }) {
     });
   }, [enabled]);
 
-  return <AdsContext value={{ enabled, showInterstitial }}>{children}</AdsContext>;
+  const watchForDownload = useCallback(async () => {
+    if (!enabled || !AD_UNITS.rewarded) return false;
+    const ad = RewardedAd.createForAdRequest(AD_UNITS.rewarded, { serverSideVerificationOptions: { userId } });
+    return new Promise<boolean>((resolve) => {
+      let earned = false;
+      const offs: (() => void)[] = [];
+      const finish = (value: boolean) => {
+        offs.forEach((off) => off());
+        resolve(value);
+      };
+      offs.push(ad.addAdEventListener(RewardedAdEventType.LOADED, () => ad.show().catch(() => finish(false))));
+      offs.push(ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => (earned = true)));
+      offs.push(ad.addAdEventListener(AdEventType.CLOSED, () => finish(earned)));
+      offs.push(ad.addAdEventListener(AdEventType.ERROR, () => finish(false)));
+      ad.load();
+    });
+  }, [enabled, userId]);
+
+  return <AdsContext value={{ enabled, showInterstitial, watchForDownload }}>{children}</AdsContext>;
 }

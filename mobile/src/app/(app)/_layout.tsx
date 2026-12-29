@@ -9,7 +9,7 @@ import { DataProvider, useData } from '@/store/data';
 import { useSession } from '@/store/session';
 
 /** Holds the screens back until the user's data has loaded once. */
-function Gate({ children }: { children: ReactNode }) {
+function Gate({ userId, children }: { userId: string; children: ReactNode }) {
   const { loading, error, profile, reload } = useData();
   if (loading) return <Loading />;
   if (!profile) {
@@ -20,7 +20,7 @@ function Gate({ children }: { children: ReactNode }) {
       </View>
     );
   }
-  return <AdsProvider>{children}</AdsProvider>;
+  return <AdsProvider userId={userId}>{children}</AdsProvider>;
 }
 
 export default function AppLayout() {
@@ -30,7 +30,7 @@ export default function AppLayout() {
   return (
     // Keyed by user so nothing from a previous account survives a change of session.
     <DataProvider key={session.user.id} userId={session.user.id}>
-      <Gate>
+      <Gate userId={session.user.id}>
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: Colors.background },

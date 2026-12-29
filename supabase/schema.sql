@@ -3780,3 +3780,114 @@ where not exists (select 1 from storage.objects o where o.bucket_id = 'user-file
 update public.user_files f set thumb_path = null
 where f.thumb_path is not null
   and not exists (select 1 from storage.objects o where o.bucket_id = 'user-files' and o.name = f.thumb_path);
+
+-- ── Descarga extra por video (2026-12-28) ──
+
+create table if not exists public.ad_rewards (
+  transaction_id text primary key check (char_length(transaction_id) between 1 and 200),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index if not exists ad_rewards_user_idx on public.ad_rewards (user_id, created_at);
+
+alter table public.ad_rewards enable row level security;
+revoke all on public.ad_rewards from anon, authenticated;
+grant select on public.ad_rewards to authenticated;
+grant all on public.ad_rewards to service_role;
+drop policy if exists ad_rewards_select_own on public.ad_rewards;
+create policy ad_rewards_select_own on public.ad_rewards for select to authenticated using (user_id = (select auth.uid()));
+
+-- Inicio del mes en hora de México (igual que el conteo de descargas).
+create or replace function public.kubbo_month_start() returns timestamptz
+language sql stable set search_path = '' as $$
+  select (date_trunc('month', now() at time zone 'America/Mexico_City') at time zone 'America/Mexico_City');
+$$;
+
+-- Descargas extra ganadas con videos este mes.
+create or replace function public.ad_downloads_month(uid uuid) returns int
+language sql stable security definer set search_path = '' as $$
+  select count(*)::int from public.ad_rewards where user_id = uid and created_at >= public.kubbo_month_start();
+$$;
+revoke execute on function public.ad_downloads_month(uuid) from public, anon, authenticated;
+
+-- La web la llama (llave secreta) cuando Google confirma un video visto. Repetir el mismo aviso no cuenta.
+create or replace function public.grant_ad_reward(p_user uuid, p_transaction text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_today int;
+begin
+  if not exists (select 1 from auth.users where id = p_user) then
+    return jsonb_build_object('granted', false, 'reason', 'user');
+  end if;
+  select count(*) into v_today from public.ad_rewards
+  where user_id = p_user
+    and created_at >= (date_trunc('day', now() at time zone 'America/Mexico_City') at time zone 'America/Mexico_City');
+  if v_today >= 5 then
+    return jsonb_build_object('granted', false, 'reason', 'daily');
+  end if;
+  insert into public.ad_rewards (transaction_id, user_id) values (p_transaction, p_user)
+  on conflict (transaction_id) do nothing;
+  return jsonb_build_object('granted', found);
+end $$;
+revoke execute on function public.grant_ad_reward(uuid, text) from public, anon, authenticated;
+grant execute on function public.grant_ad_reward(uuid, text) to service_role;
+
+-- La descarga cuenta contra el plan más los videos vistos este mes.
+create or replace function public.claim_download(p_result uuid, p_tool text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_user uuid := auth.uid();
+  v_plan public.plans;
+  v_used int;
+  v_limit int;
+begin
+  if v_user is null then
+    raise exception using errcode = 'P0001', message = 'Entra con tu cuenta Kubbo3D para descargar.';
+  end if;
+  if exists (select 1 from public.tool_downloads where user_id = v_user and result_id = p_result) then
+    return jsonb_build_object('charged', false);
+  end if;
+  v_plan := public.plan_of(v_user);
+  select count(*) into v_used from public.tool_downloads
+  where user_id = v_user and created_at >= public.kubbo_month_start();
+  v_limit := v_plan.tool_runs_month + public.ad_downloads_month(v_user);
+  if v_limit is not null and v_used >= v_limit then
+    raise exception using errcode = 'P0001', message = format(
+      'Ya descargaste los %s resultados de tu plan %s de este mes. Puedes seguir probando las herramientas; para descargar mejora tu plan o espera al día 1 del próximo mes.',
+      v_limit, v_plan.name);
+  end if;
+  insert into public.tool_downloads (user_id, tool, result_id) values (v_user, left(coalesce(p_tool, ''), 40), p_result);
+  return jsonb_build_object('charged', true, 'used', v_used + 1, 'limit', v_limit);
+end $$;
+revoke execute on function public.claim_download(uuid, text) from public, anon;
+grant execute on function public.claim_download(uuid, text) to authenticated;
+
+-- «Mi plan» también dice cuántas descargas extra ganó con videos este mes.
+create or replace function public.my_plan() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'plan', to_jsonb(p),
+    'subscription', (
+      select to_jsonb(s) - 'user_id' from public.subscriptions s
+      where s.user_id = auth.uid() and s.status <> 'pending'
+      order by case when s.source = 'admin'
+                 then s.status = 'authorized' and (s.lifetime or s.paid_until > now())
+                 else s.status = 'authorized' or s.paid_until > now() end desc,
+               s.created_at desc
+      limit 1),
+    'usage', jsonb_build_object(
+      'products', (select count(*) from public.products where user_id = auth.uid()),
+      'printers', (select count(*) from public.printers where user_id = auth.uid()),
+      'tool_runs_month', (
+        select count(*) from public.tool_runs
+        where user_id = auth.uid() and created_at >= public.kubbo_month_start()),
+      'tool_downloads_month', (
+        select count(*) from public.tool_downloads
+        where user_id = auth.uid() and created_at >= public.kubbo_month_start()),
+      'ad_downloads_month', public.ad_downloads_month(auth.uid()),
+      'storage_mb', round(public.storage_used(auth.uid()) / 1048576.0, 1)))
+  from public.plan_of(auth.uid()) p
+  where auth.uid() is not null;
+$$;
+revoke execute on function public.my_plan() from public, anon;
+grant execute on function public.my_plan() to authenticated;
