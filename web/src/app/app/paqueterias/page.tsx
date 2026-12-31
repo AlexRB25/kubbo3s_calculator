@@ -38,6 +38,25 @@ const MERCADO_LIBRE = {
   ],
 };
 
+/**
+ * TikTok Shop's standard shipping in Mexico (its seller guide, rates from 22 Jun 2026, VAT included): $49 up to 5 kg and
+ * $8 per extra kg, nothing over 30 kg. That is the nearest zone (same state); farther zones charge more, so this is a floor.
+ * It charges by the highest of the declared, volumetric and carrier-measured weights, and the seller pays it once delivered.
+ */
+const TIKTOK_SHOP = {
+  name: "TikTok Shop (envío estándar, misma zona)",
+  divisor: 5000,
+  notes: "Guía de TikTok Shop: $49 hasta 5 kg + $8 por kg extra, máximo 30 kg, IVA incluido. Zonas más lejanas cobran más.",
+  prices: [] as number[],
+  weights: Array.from({ length: 26 }, (_, index) => index + 5),
+  rates: Array.from({ length: 26 }, (_, index) => [49 + 8 * index]),
+};
+
+const PRESETS = [
+  { label: "Mercado Libre (reputación naranja o roja)", carrier: MERCADO_LIBRE },
+  { label: "TikTok Shop (envío estándar)", carrier: TIKTOK_SHOP },
+];
+
 type Draft = { name: string; divisor: string; notes: string; prices: string[]; weights: string[]; rates: string[][] };
 
 const toDraft = (carrier?: Pick<Carrier, "name" | "divisor" | "prices" | "weights" | "rates"> & { notes?: string }): Draft => ({
@@ -97,7 +116,7 @@ function CarrierForm({ carrier, onDone }: { carrier?: Carrier; onDone: () => voi
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="label">
           Nombre
-          <input className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder="Mercado Libre, DHL, Estafeta…" maxLength={80} />
+          <input className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder="Mercado Libre, TikTok Shop, DHL, Estafeta…" maxLength={80} />
         </label>
         <label className="label">
           Divisor del peso volumétrico
@@ -106,9 +125,20 @@ function CarrierForm({ carrier, onDone }: { carrier?: Carrier; onDone: () => voi
         </label>
       </div>
       {!carrier && (
-        <button type="button" className="btn self-start" onClick={() => setDraft(toDraft(MERCADO_LIBRE))}>
-          Llenar con la tabla de Mercado Libre (reputación naranja o roja)
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((preset) => (
+            <button key={preset.label} type="button" className="btn" onClick={() => setDraft(toDraft(preset.carrier))}>
+              Llenar con la tabla de {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {!carrier && draft.name === TIKTOK_SHOP.name && (
+        <p className="text-xs text-muted">
+          Es la tarifa más baja de TikTok Shop (envío dentro del mismo estado). Si vendes a otros estados, sube los montos con la tabla por zona de tu
+          Centro de vendedores. TikTok cobra por el peso mayor entre el que declaras, el volumétrico y el que mide la paquetería: registra la caja ya
+          empacada.
+        </p>
       )}
 
       {/* Scrolls inside the window both ways; the prices row and the weight column stay in view. */}
@@ -251,7 +281,7 @@ export default function CarriersPage() {
       </p>
 
       {carriers.length === 0 ? (
-        <Empty>Agrega tus paqueterías con sus tarifas. Para Mercado Libre hay un botón que llena su tabla.</Empty>
+        <Empty>Agrega tus paqueterías con sus tarifas. Para Mercado Libre y TikTok Shop hay botones que llenan su tabla.</Empty>
       ) : (
         <TableCard>
           <table className="table">
