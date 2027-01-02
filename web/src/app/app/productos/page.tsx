@@ -1753,7 +1753,7 @@ function ChannelBreakdown({
       {!pays ? null : quotes.length > 0 ? (
         <>
           {discountPct > 0 && (
-            <TipLine label={`Descuento al envío (${discountPct}%)`} value={`${money(quotes[quotes.length - 1].full)} → ${money(quotes[quotes.length - 1].cost)}`} />
+            <TipLine label={`Envío −${discountPct}%`} value={`${money(quotes[quotes.length - 1].full)} → ${money(quotes[quotes.length - 1].cost)}`} />
           )}
           <TipLine label={`Envío más barato · ${quotes[0].carrier.name}`} value={money(quotes[0].cost)} />
           {quotes.length > 1 && <TipLine label={`Envío más caro · ${quotes[quotes.length - 1].carrier.name}`} value={money(quotes[quotes.length - 1].cost)} />}

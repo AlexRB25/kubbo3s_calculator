@@ -110,7 +110,7 @@ export function TipLine({ label, value, strong, tone }: { label: string; value: 
   return (
     <p className={`flex justify-between gap-3 ${strong ? "border-t border-line pt-1 font-semibold" : ""} ${tone ?? ""}`}>
       <span className={strong ? "" : "text-muted"}>{label}</span>
-      <span className="tabular-nums">{value}</span>
+      <span className="shrink-0 whitespace-nowrap tabular-nums">{value}</span>
     </p>
   );
 }
