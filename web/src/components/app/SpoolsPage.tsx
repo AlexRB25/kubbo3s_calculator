@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PurchaseForm } from "./PurchaseForm";
 import { CountForm, StockHistory } from "./StockDialogs";
 import { FilamentCatalog } from "./FilamentCatalog";
@@ -44,6 +44,21 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
     0,
   );
   const current = editing === "new" ? undefined : (editing ?? undefined);
+
+  // "?editar=<id>" (the link "editar precio" of a product) opens that one, once its data is in.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    const id = new URLSearchParams(window.location.search).get("editar");
+    if (!id) {
+      opened.current = true;
+      return;
+    }
+    const found = filaments.find((item) => item.id === id);
+    if (!found) return;
+    opened.current = true;
+    setEditing(found);
+  }, [filaments]);
 
   // Search, filters and order of the list (only on screen, not saved). Brands are grouped without minding capitals.
   const [query, setQuery] = useState("");

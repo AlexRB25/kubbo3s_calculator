@@ -238,6 +238,8 @@ function FilamentAlternatives({
   const cheapest = byPrice[0];
   const dearest = byPrice[byPrice.length - 1];
   const unit = (filament: Filament) => `${money(costPerGram(filament))}/${filament.kind === "resin" ? "ml" : "g"}`;
+  const own = filaments.find((item) => item.id === filamentId);
+  const unitPerBig = (filament: Filament) => `${money(costPerGram(filament) * 1000)}/${filament.kind === "resin" ? "L" : "kg"}`;
   return (
     <div className="ml-7 flex flex-col gap-1">
       {alternatives.map((altId, position) => {
@@ -259,9 +261,23 @@ function FilamentAlternatives({
           </div>
         );
       })}
-      <button type="button" className="self-start text-xs text-brand hover:underline" onClick={() => onChange([...alternatives, ""])}>
-        + o con otro {one} (otra marca o color)
-      </button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <button type="button" className="text-brand hover:underline" onClick={() => onChange([...alternatives, ""])}>
+          + o con otro {one} (otra marca o color)
+        </button>
+        {own && (
+          // In another tab, so the product being filled in is not lost.
+          <a
+            className="text-muted hover:text-brand hover:underline"
+            href={own.avg_cost_per_g > 0 ? "/app/gastos" : `/app/${own.kind === "resin" ? "resina" : "filamento"}?editar=${own.id}`}
+            target="_blank"
+            rel="noopener"
+            title={own.avg_cost_per_g > 0 ? "Este precio es el promedio de tus compras: corrige el monto o los gramos de la compra en Gastos." : undefined}
+          >
+            {own.avg_cost_per_g > 0 ? `${unitPerBig(own)} sale de tus compras · corregir en Gastos` : "editar precio"}
+          </a>
+        )}
+      </div>
       {options.length > 1 && cheapest && dearest && (
         <p className="text-xs text-muted">
           {costPerGram(cheapest) < costPerGram(dearest) - 1e-9 ? (
