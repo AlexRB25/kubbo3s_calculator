@@ -34,7 +34,7 @@ export default function ExpensesScreen() {
       {expenses.length === 0 ? (
         <Empty icon="receipt-outline" text="Aquí aparecen tus compras de filamento, mantenimientos y cualquier otro gasto que registres." />
       ) : (
-        <Muted>Mantén presionado un gasto para eliminarlo.</Muted>
+        <Muted>Toca una compra de filamento o resina para corregirla; mantén presionado un gasto para eliminarlo.</Muted>
       )}
       {expenses.map((expense) => {
         const supplier = suppliers.find((item) => item.id === expense.supplier_id)?.name;
@@ -45,6 +45,7 @@ export default function ExpensesScreen() {
             subtitle={[EXPENSE_LABELS[expense.category], supplier, day(expense.spent_at)].filter(Boolean).join(' · ')}
             value={money(expense.amount)}
             onLongPress={() => remove(expense)}
+            onPress={expense.filament_id && expense.grams ? () => router.push(`/filamento/compra?expense=${expense.id}`) : undefined}
           />
         );
       })}

@@ -6,12 +6,21 @@ import { useData, useSave } from "@/lib/data";
 import { day, isoDay, money, weight } from "@/lib/format";
 import { EXPENSE_CATEGORIES, EXPENSE_LABELS } from "@/lib/labels";
 import { supabase } from "@/lib/supabase";
+import { PurchaseForm } from "@/components/app/PurchaseForm";
+import { filamentItem, materialItem } from "@/lib/inventory";
 import type { Expense } from "@/lib/types";
 
 export default function ExpensesPage() {
-  const { expenses, suppliers, printers, filaments } = useData();
+  const { expenses, suppliers, printers, filaments, materials } = useData();
   const { error, save } = useSave();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Expense | null>(null);
+  // A purchase of filament or material is edited with its amount (grams, pieces), like when it was bought.
+  const bought = editing?.filament_id
+    ? filaments.find((item) => item.id === editing.filament_id)
+    : undefined;
+  const boughtMaterial = editing?.material_id ? materials.find((item) => item.id === editing.material_id) : undefined;
+  const purchaseItem = bought ? filamentItem(bought) : boughtMaterial ? materialItem(boughtMaterial) : undefined;
 
   const fields: FieldDef[] = [
     { name: "category", label: "Categoría", type: "select", required: true, options: EXPENSE_CATEGORIES },
@@ -74,16 +83,43 @@ export default function ExpensesPage() {
                   <td className="text-muted">{EXPENSE_LABELS[expense.category]}</td>
                   <td className="text-muted">{suppliers.find((item) => item.id === expense.supplier_id)?.name ?? "—"}</td>
                   <td className="num">{money(expense.amount)}</td>
-                  <td className="num">
-                    <button className="btn btn-danger" onClick={() => remove(expense)}>
-                      Eliminar
-                    </button>
+                  <td className="num whitespace-nowrap">
+                    <div className="flex justify-end gap-2">
+                      {expense.maintenance_id ? (
+                        <span className="self-center text-xs text-muted" title="Se edita en el historial de la impresora">
+                          desde Impresoras
+                        </span>
+                      ) : (
+                        <button className="btn" onClick={() => setEditing(expense)}>
+                          Editar
+                        </button>
+                      )}
+                      <button className="btn btn-danger" onClick={() => remove(expense)}>
+                        Eliminar
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableCard>
+      )}
+
+      {editing && (
+        <Modal title={purchaseItem ? `Editar compra · ${purchaseItem.name}` : "Editar gasto"} onClose={() => setEditing(null)} wide={!!purchaseItem}>
+          {purchaseItem ? (
+            <PurchaseForm items={[purchaseItem]} initial={purchaseItem} editing={editing} onDone={() => setEditing(null)} />
+          ) : (
+            <FieldsForm
+              fields={fields}
+              initial={{ ...editing, spent_at: editing.spent_at?.slice(0, 10) }}
+              submitLabel="Guardar cambios"
+              onDone={() => setEditing(null)}
+              onSubmit={(values) => supabase().from("expenses").update(values).eq("id", editing.id)}
+            />
+          )}
+        </Modal>
       )}
 
       {adding && (
