@@ -250,6 +250,10 @@ export type Channel = {
   carrier_ids: string[];
   fixed_fee: number;
   shipping_cost: number;
+  /** false = the buyer pays the shipping: prices are without it (only the package counts). Missing = you pay it. */
+  pays_shipping?: boolean;
+  /** Discount on the carriers' rates in this channel, in % (Mercado Libre's 50 % OFF). */
+  shipping_discount_pct?: number;
   sort: number;
   /** Resellers' % of this store, used when the workshop sets one per store (profiles.reseller_by_channel). */
   reseller_pct?: number;

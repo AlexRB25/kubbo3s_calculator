@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Empty, Line, Modal, PageHeader, TableCard } from "@/components/app/ui";
-import { channelFees, resellerAt, LEVEL_LABEL, levelOf, levelPrices, overheadPerPiece, priceLevels, productCost, shippingFor, shippingQuotes, withoutReseller } from "@/lib/costs";
+import { channelFees, resellerAt, LEVEL_LABEL, levelOf, levelPrices, overheadPerPiece, priceLevels, productCost, shippingFor, shippingQuotes, paysShipping, discountedShipping, withoutReseller } from "@/lib/costs";
 import { useData, useSave } from "@/lib/data";
 import { day, money, num } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
@@ -45,7 +45,7 @@ function SaleForm({ onDone }: { onDone: () => void }) {
   const grams = (product?.filaments ?? []).reduce((total, use) => total + use.grams, 0);
   const quotes = shipped && channel && product ? shippingQuotes(channel, carriers, grams, box, unitPrice) : [];
   const quote = quotes.find((item) => item.carrier.id === carrierId) ?? quotes[quotes.length - 1];
-  const autoShipping = shipped ? (quote ? quote.cost : (channel?.shipping_cost ?? 0)) : 0;
+  const autoShipping = shipped ? (quote ? quote.cost : (channel && paysShipping(channel) ? discountedShipping(channel, channel.shipping_cost) : 0)) : 0;
   const totalShipping = shipped && shipping !== "" ? num(shipping) : autoShipping;
   // One package per sale, whatever the number of pieces.
   const autoPackaging = shipped ? (packaging.find((item) => item.id === product?.packaging_id)?.cost ?? 0) : 0;

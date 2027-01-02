@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useData, useSave } from "@/lib/data";
 import { field, money, num } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
+import { Switch } from "@/components/app/ui";
 import type { Channel, ChannelTax } from "@/lib/types";
 
 /** Mexican VAT: a tax "on the price without VAT" applies to price ÷ 1.16. */
@@ -33,6 +34,8 @@ export function ChannelForm({ channel, count, onDone }: { channel?: Channel; cou
   const [commission, setCommission] = useState(field(channel?.commission_pct));
   const [fixedFee, setFixedFee] = useState(field(channel?.fixed_fee));
   const [shipping, setShipping] = useState(field(channel?.shipping_cost));
+  const [pays, setPays] = useState(channel?.pays_shipping !== false);
+  const [discount, setDiscount] = useState(field(channel?.shipping_discount_pct));
   // Channels saved before the list had a single total: it becomes one row.
   const [taxes, setTaxes] = useState<TaxRow[]>(() =>
     channel?.taxes?.length
@@ -50,6 +53,9 @@ export function ChannelForm({ channel, count, onDone }: { channel?: Channel; cou
     event.preventDefault();
     if (!name.trim()) return setError("Ponle nombre al canal.");
     if (num(commission) + total >= 100) return setError("Comisión más impuestos deben sumar menos de 100%.");
+    if (num(discount) < 0 || num(discount) > 100) return setError("El descuento al envío va de 0 a 100%.");
+    // Before the SQL of these columns runs, a channel that keeps the defaults still saves.
+    const shippingMode = channel?.pays_shipping !== undefined || !pays || num(discount) > 0 ? { pays_shipping: pays, shipping_discount_pct: num(discount) } : {};
     const row = {
       name: name.trim(),
       commission_pct: num(commission),
@@ -58,6 +64,7 @@ export function ChannelForm({ channel, count, onDone }: { channel?: Channel; cou
       fixed_fee: num(fixedFee),
       shipping_cost: num(shipping),
       carrier_ids: carrierIds.filter((id) => carriers.some((carrier) => carrier.id === id)),
+      ...shippingMode,
     };
     save(
       () => (channel ? supabase().from("channels").update(row).eq("id", channel.id) : supabase().from("channels").insert({ ...row, sort: count + 1 })),
@@ -130,6 +137,19 @@ export function ChannelForm({ channel, count, onDone }: { channel?: Channel; cou
         )}
       </fieldset>
 
+      <div className="flex items-start justify-between gap-3 rounded-lg border border-line p-3 sm:col-span-2">
+        <div>
+          <p className="text-sm font-semibold">Yo pago el envío (envío gratis)</p>
+          <p className="text-xs text-muted">
+            {pays
+              ? "Los precios sugeridos de este canal ya traen el envío y lo que el canal cobra sobre él."
+              : "El comprador paga el envío: los precios no lo incluyen, solo el embalaje."}
+          </p>
+        </div>
+        <Switch checked={pays} onChange={setPays} label="Yo pago el envío" />
+      </div>
+
+      {pays && (
       <fieldset className="flex flex-col gap-2 sm:col-span-2">
         <legend className="mb-1 text-sm font-semibold">Paqueterías con las que envía</legend>
         {carriers.length ? (
@@ -162,11 +182,22 @@ export function ChannelForm({ channel, count, onDone }: { channel?: Channel; cou
         )}
       </fieldset>
 
-      <label className="label">
-        {carrierIds.length ? "Envío fijo (si ninguna paquetería cotiza) ($)" : "Envío que pagas por venta ($)"}
-        <input className="input" type="number" min={0} step="any" value={shipping} onChange={(event) => setShipping(event.target.value)} placeholder="0" />
-        <span className="font-normal">{carrierIds.length ? "Se usa solo cuando ninguna paquetería tiene tarifa para ese peso." : "0 si lo paga el comprador."}</span>
-      </label>
+      )}
+
+      {pays && (
+        <>
+          <label className="label">
+            {carrierIds.length ? "Envío fijo (si ninguna paquetería cotiza) ($)" : "Envío que pagas por venta ($)"}
+            <input className="input" type="number" min={0} step="any" value={shipping} onChange={(event) => setShipping(event.target.value)} placeholder="0" />
+            <span className="font-normal">{carrierIds.length ? "Se usa solo cuando ninguna paquetería tiene tarifa para ese peso." : "Lo que te cuesta mandar cada venta."}</span>
+          </label>
+          <label className="label">
+            Descuento al envío (%)
+            <input className="input" type="number" min={0} max={100} step="any" value={discount} onChange={(event) => setDiscount(event.target.value)} placeholder="0" />
+            <span className="font-normal">Si el canal te rebaja el envío, como el «50% OFF» de Mercado Libre. Se aplica a las tarifas de las paqueterías.</span>
+          </label>
+        </>
+      )}
 
       {error && (
         <p role="alert" className="error sm:col-span-2">

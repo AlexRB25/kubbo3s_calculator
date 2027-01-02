@@ -1,7 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import { Switch, Text } from 'react-native';
 
-import { Button, confirmDelete, ErrorText, Field, Muted, Screen } from '@/components/ui';
+import { Button, confirmDelete, ErrorText, Field, Muted, Row, Screen } from '@/components/ui';
+import { Colors } from '@/constants/theme';
 import { field, num } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { useData, useSave } from '@/store/data';
@@ -17,11 +19,16 @@ export default function ChannelFormScreen() {
   const [tax, setTax] = useState(field(channel?.tax_pct));
   const [fixedFee, setFixedFee] = useState(field(channel?.fixed_fee));
   const [shipping, setShipping] = useState(field(channel?.shipping_cost));
+  const [pays, setPays] = useState(channel?.pays_shipping !== false);
+  const [discount, setDiscount] = useState(field(channel?.shipping_discount_pct));
 
   function submit() {
     if (!name.trim()) return setError('Ponle nombre al canal.');
     if (num(commission) < 0 || num(commission) >= 100) return setError('La comisión debe estar entre 0 y 99%.');
     if (num(tax) < 0 || num(commission) + num(tax) >= 100) return setError('Comisión más impuestos deben sumar menos de 100%.');
+    if (num(discount) < 0 || num(discount) > 100) return setError('El descuento al envío va de 0 a 100%.');
+    // Before the SQL of these columns runs, a channel that keeps the defaults still saves.
+    const shippingMode: { pays_shipping?: boolean; shipping_discount_pct?: number } = channel?.pays_shipping !== undefined || !pays || num(discount) > 0 ? { pays_shipping: pays, shipping_discount_pct: num(discount) } : {};
     const row = {
       name: name.trim(),
       commission_pct: num(commission),
@@ -29,6 +36,7 @@ export default function ChannelFormScreen() {
       ...(channel?.taxes?.length ? {} : { tax_pct: num(tax) }),
       fixed_fee: num(fixedFee),
       shipping_cost: num(shipping),
+      ...shippingMode,
       ...(channel ? {} : { sort: channels.length + 1 }),
     };
     save(() => (channel ? supabase.from('channels').update(row).eq('id', channel.id) : supabase.from('channels').insert(row)));
@@ -70,15 +78,37 @@ export default function ChannelFormScreen() {
         placeholder="0"
         hint="Por ejemplo, el costo fijo por unidad en publicaciones de precio bajo."
       />
-      <Field
-        label="Envío que pagas por venta"
-        unit="$"
-        numeric
-        value={shipping}
-        onChangeText={setShipping}
-        placeholder="0"
-        hint="Déjalo en 0 si el comprador paga el envío."
-      />
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Text style={{ color: Colors.text, flex: 1 }}>Yo pago el envío (envío gratis)</Text>
+        <Switch value={pays} onValueChange={setPays} trackColor={{ true: Colors.accent }} />
+      </Row>
+      <Muted>
+        {pays
+          ? 'Los precios sugeridos de este canal ya traen el envío y lo que el canal cobra sobre él.'
+          : 'El comprador paga el envío: los precios no lo incluyen, solo el embalaje.'}
+      </Muted>
+      {pays && (
+        <>
+          <Field
+            label="Envío que pagas por venta"
+            unit="$"
+            numeric
+            value={shipping}
+            onChangeText={setShipping}
+            placeholder="0"
+            hint="Si el canal tiene paqueterías (se eligen en la web), solo se usa cuando ninguna cotiza."
+          />
+          <Field
+            label="Descuento al envío"
+            unit="%"
+            numeric
+            value={discount}
+            onChangeText={setDiscount}
+            placeholder="0"
+            hint="Si el canal te rebaja el envío, como el «50% OFF» de Mercado Libre."
+          />
+        </>
+      )}
 
       <ErrorText>{error}</ErrorText>
       <Button label="Guardar" onPress={submit} loading={busy} />

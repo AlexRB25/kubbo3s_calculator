@@ -3891,3 +3891,15 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.my_plan() from public, anon;
 grant execute on function public.my_plan() to authenticated;
+
+-- ── Envío gratis y descuento al envío por canal (2027-01-01) ──
+alter table public.channels add column if not exists pays_shipping boolean not null default true;
+alter table public.channels add column if not exists shipping_discount_pct numeric(5,2) not null default 0;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'channels_shipping_discount_pct_check') then
+    alter table public.channels add constraint channels_shipping_discount_pct_check
+      check (shipping_discount_pct >= 0 and shipping_discount_pct <= 100);
+  end if;
+end $$;

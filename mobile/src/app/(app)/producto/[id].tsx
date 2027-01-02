@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { ProductThumb } from '@/components/product-thumb';
 import { Button, Card, DetailLines, Empty, Heading, Line, Muted, Row, Screen } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
-import { channelFees, costDetail, resellerAt, costDetailLines, packagingName, overheadPerPiece, priceLevels, productCost, shippingFor, suggestedPrice, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
+import { channelFees, costDetail, resellerAt, costDetailLines, packagingName, overheadPerPiece, priceLevels, productCost, shippingFor, paysShipping, shippingDiscountPct, suggestedPriceWithShipping, unitProfit } from '@/lib/costs';
 import { levelsLine } from '@/lib/levels';
 import { money } from '@/lib/format';
 import { useData } from '@/store/data';
@@ -62,7 +62,7 @@ export default function ProductScreen() {
 
       <Card>
         <Line label={box ? `Embalaje: ${packagingName(box)}` : 'Sin embalaje asignado'} value={box ? money(box.cost) : '—'} />
-        <Muted>El embalaje y el envío del canal solo cuentan en las ventas con envío.</Muted>
+        <Muted>El embalaje cuenta en las ventas con envío; el envío, solo en los canales donde tú lo pagas.</Muted>
       </Card>
 
       <Heading>Venta por canal</Heading>
@@ -72,7 +72,8 @@ export default function ProductScreen() {
         const grams = product.filaments.reduce((total, use) => total + use.grams, 0);
         const shippingAt = (at: number) => shippingFor(channel, carriers, grams, box, at);
         const shipping = shippingAt(price || suggestedPriceWithShipping(cost.total, channel, margin, shippingAt));
-        const suggested = `Sugerido: ${money(suggestedPrice(cost.total, channel, margin))} sin envío · ${money(suggestedPriceWithShipping(cost.total, channel, margin, shippingAt))} con envío`;
+        const pays = paysShipping(channel);
+        const suggested = `Sugerido: ${money(suggestedPriceWithShipping(cost.total, channel, margin, shippingAt))} ${pays ? 'con envío gratis' : '(el comprador paga el envío)'}`;
         if (!price) {
           // What selling at the suggested price with shipping would leave.
           const at = suggestedPriceWithShipping(cost.total, channel, margin, shippingAt);
@@ -81,7 +82,7 @@ export default function ProductScreen() {
             <Card key={channel.id}>
               <Line strong label={channel.name} value="Sin precio" />
               <Muted>{suggested}</Muted>
-              <Muted>Con envío: {levelsLine(cost.total, channel, levels, shippingAt)}</Muted>
+              <Muted>Niveles: {levelsLine(cost.total, channel, levels, shippingAt)}</Muted>
               {at > 0 && (
                 <Row style={{ justifyContent: 'space-between' }}>
                   <Text style={{ color: Colors.text, fontSize: 15, fontWeight: '600' }}>Ganancia estimada al sugerido</Text>
@@ -93,7 +94,6 @@ export default function ProductScreen() {
             </Card>
           );
         }
-        const withoutShipping = unitProfit(price, cost.total, channel);
         const withShipping = unitProfit(price, cost.total, channel, shipping);
         const profitLine = (label: string, profit: number) => (
           <Row style={{ justifyContent: 'space-between' }}>
@@ -108,12 +108,18 @@ export default function ProductScreen() {
             <Line strong label={channel.name} value={money(price)} />
             <Line label={`Comisión (${channel.commission_pct}%${channel.tax_pct ? ` + ${channel.tax_pct}% imp.` : ''}${resellerAt(channel, price) ? ` + ${resellerAt(channel, price)}% revendedor` : ''}${channel.fixed_fee ? ` + ${money(channel.fixed_fee)}` : ''})`} value={`− ${money(channelFees(channel, price))}`} />
             <Line label="Costo de la pieza" value={`− ${money(cost.total)}`} />
-            {profitLine('Ganancia sin envío', withoutShipping)}
-            <Line label="Envío del canal" value={`− ${money(channel.shipping_cost)}`} />
+            {pays ? (
+              <Line
+                label={`Envío${shippingDiscountPct(channel) ? ` (−${shippingDiscountPct(channel)}%)` : ''}`}
+                value={`− ${money(shipping - (box?.cost ?? 0))}`}
+              />
+            ) : (
+              <Line label="Envío" value="lo paga el comprador" />
+            )}
             <Line label="Embalaje" value={`− ${money(box?.cost ?? 0)}`} />
-            {profitLine('Ganancia con envío', withShipping)}
+            {profitLine('Ganancia', withShipping)}
             <Muted>{suggested}</Muted>
-            <Muted>Con envío: {levelsLine(cost.total, channel, levels, shippingAt)}</Muted>
+            <Muted>Niveles: {levelsLine(cost.total, channel, levels, shippingAt)}</Muted>
           </Card>
         );
       })}

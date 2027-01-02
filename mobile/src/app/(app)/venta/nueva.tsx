@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { Button, Card, Chips, ErrorText, Field, Line, Muted, Row, Screen, Select } from '@/components/ui';
-import { channelFees, resellerAt, overheadPerPiece, productCost, shippingQuotes, withoutReseller } from '@/lib/costs';
+import { channelFees, resellerAt, overheadPerPiece, productCost, shippingQuotes, paysShipping, discountedShipping, withoutReseller } from '@/lib/costs';
 import { money, num } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { useData, useSave } from '@/store/data';
@@ -43,7 +43,7 @@ export default function NewSaleScreen() {
   const box = packaging.find((item) => item.id === product?.packaging_id);
   const grams = (product?.filaments ?? []).reduce((total, use) => total + use.grams, 0);
   const quotes = shipped && channel && product ? shippingQuotes(channel, carriers, grams, box, unitPrice) : [];
-  const autoShipping = shipped ? (quotes.length ? quotes[quotes.length - 1].cost : (channel?.shipping_cost ?? 0)) : 0;
+  const autoShipping = shipped ? (quotes.length ? quotes[quotes.length - 1].cost : (channel && paysShipping(channel) ? discountedShipping(channel, channel.shipping_cost) : 0)) : 0;
   const totalShipping = shipped && shipping !== '' ? num(shipping) : autoShipping;
   // One package per sale, whatever the number of pieces.
   const autoPackaging = shipped ? (packaging.find((item) => item.id === product?.packaging_id)?.cost ?? 0) : 0;

@@ -414,7 +414,22 @@ export function channelFees(channel: Channel | undefined, unitPrice: number, qua
  * Prices "sin envío" leave it out (the buyer picks up or pays shipping); "con envío" add it.
  */
 export function shippingCost(channel: Channel, packaging: Packaging | undefined) {
-  return channel.shipping_cost + (packaging?.cost ?? 0);
+  return discountedShipping(channel, paysShipping(channel) ? channel.shipping_cost : 0) + (packaging?.cost ?? 0);
+}
+
+/** Whether the workshop pays the shipping in this channel (free shipping for the buyer). Before its column exists: yes. */
+export function paysShipping(channel: Channel | undefined) {
+  return channel?.pays_shipping !== false;
+}
+
+/** The channel's discount on shipping (Mercado Libre's 50 % OFF, an agreement with a carrier…), in %. */
+export function shippingDiscountPct(channel: Channel | undefined) {
+  return Math.min(100, Math.max(0, Number(channel?.shipping_discount_pct) || 0));
+}
+
+/** A carrier's price after the channel's shipping discount. */
+export function discountedShipping(channel: Channel, cost: number) {
+  return Math.round(cost * (1 - shippingDiscountPct(channel) / 100) * 100) / 100;
 }
 
 /**
@@ -443,27 +458,33 @@ export function carrierRate(carrier: Carrier, kg: number, price: number): number
   return value === null || value === undefined || Number.isNaN(Number(value)) ? null : Number(value);
 }
 
-export type ShippingQuote = { carrier: Carrier; cost: number; kg: number };
+export type ShippingQuote = { carrier: Carrier; cost: number; kg: number; full: number };
 
-/** What each carrier of the channel charges to send the product at `price`, cheapest first. */
+/**
+ * What each carrier of the channel charges to send the product at `price`, cheapest first, with the channel's
+ * shipping discount (`full` is before it). Empty when the buyer pays the shipping.
+ */
 export function shippingQuotes(channel: Channel, carriers: Carrier[], productGrams: number, packaging: Packaging | undefined, price: number): ShippingQuote[] {
+  if (!paysShipping(channel)) return [];
   return carriers
     .filter((carrier) => channel.carrier_ids?.includes(carrier.id))
     .flatMap((carrier) => {
       const kg = shippingWeight(productGrams, packaging, Number(carrier.divisor) || 5000);
       const cost = carrierRate(carrier, kg, price);
-      return cost === null ? [] : [{ carrier, cost, kg }];
+      return cost === null ? [] : [{ carrier, cost: discountedShipping(channel, cost), kg, full: cost }];
     })
     .sort((a, b) => a.cost - b.cost);
 }
 
 /**
  * Shipping of one sale: the dearest carrier of the channel (so prices always cover it), or the
- * channel's fixed shipping when it has no carriers, plus the package.
+ * channel's fixed shipping when it has no carriers, less the channel's shipping discount, plus the package.
  */
 export function shippingFor(channel: Channel, carriers: Carrier[], productGrams: number, packaging: Packaging | undefined, price: number) {
+  // When the buyer pays the shipping, only the package is yours.
+  if (!paysShipping(channel)) return packaging?.cost ?? 0;
   const quotes = shippingQuotes(channel, carriers, productGrams, packaging, price);
-  const carrierCost = channel.carrier_ids?.length && quotes.length ? quotes[quotes.length - 1].cost : channel.shipping_cost;
+  const carrierCost = channel.carrier_ids?.length && quotes.length ? quotes[quotes.length - 1].cost : discountedShipping(channel, channel.shipping_cost);
   return carrierCost + (packaging?.cost ?? 0);
 }
 
@@ -538,7 +559,12 @@ export function priceBuildUp(price: number, cost: number, rawChannel: Channel, s
       value: profit,
     },
   ];
-  if (shipping > 0) lines.push({ label: 'Envío que pagas', hint: 'paquetería más cara del canal + caja', value: shipping });
+  if (shipping > 0)
+    lines.push(
+      paysShipping(rawChannel)
+        ? { label: 'Envío que pagas', hint: `paquetería más cara del canal${shippingDiscountPct(rawChannel) ? ` con ${shippingDiscountPct(rawChannel)}% de descuento` : ''} + caja`, value: shipping }
+        : { label: 'Embalaje', hint: 'el comprador paga el envío', value: shipping },
+    );
   if (fee > 0) lines.push({ label: 'Cuota fija por venta', hint: channel.name, value: fee });
   if (commission) lines.push({ label: `Comisión ${pctLabel(commission)}`, hint: `del precio: ${money(price)} × ${pctLabel(commission)}`, value: ofPrice(commission) });
   if (tax) lines.push({ label: `Impuestos ${pctLabel(tax)}`, hint: `del precio: ${money(price)} × ${pctLabel(tax)}`, value: ofPrice(tax) });

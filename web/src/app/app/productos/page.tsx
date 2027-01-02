@@ -35,8 +35,10 @@ import {
   productCost,
   shippingFor,
   shippingQuotes,
+  paysShipping,
+  shippingDiscountPct,
+  discountedShipping,
   suggestedPriceWithShipping,
-  suggestedPrice,
   unitProfit,
   levelOf,
   levelPrices,
@@ -1553,7 +1555,7 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                         />
                         {!useSuggested && (
                           <span className="font-normal">
-                            Sugerido: {money(suggestedShipped)} con envío · {money(suggestedPrice(cost.total, channel, margin))} sin envío · es precio{" "}
+                            Sugerido: {money(suggestedShipped)} {paysShipping(channel) ? "con envío" : "(el comprador paga el envío)"} · es precio{" "}
                             {LEVEL_LABEL[levelOf(price, levelPrices(cost.total, channel, levels, shippingAt), levels)]}
                           </span>
                         )}
@@ -1614,12 +1616,15 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
                           Ganancia {ownLevels ? "de este producto" : "de Ajustes"}: normal {levels.normal}%, descuento {levels.discount}%, mayoreo {levels.wholesale}% desde{" "}
                           {levels.wholesale_min} piezas.
                         </p>
-                        {quotes.length > 0 ? (
+                        {!paysShipping(channel) ? (
+                          <p>El comprador paga el envío: el precio solo incluye el embalaje.</p>
+                        ) : quotes.length > 0 ? (
                           <p>
                             {quotes.length === 1
                               ? `Envío con ${quotes[0].carrier.name}: ${money(quotes[0].cost)}`
                               : `Envío más barato: ${money(quotes[0].cost)} (${quotes[0].carrier.name}) · más caro: ${money(quotes[quotes.length - 1].cost)} (${quotes[quotes.length - 1].carrier.name})`}
                             {` · cobra ${quotes[quotes.length - 1].kg.toFixed(2)} kg`}
+                            {shippingDiscountPct(channel) ? ` · ya con ${shippingDiscountPct(channel)}% de descuento` : ""}
                             {box ? "" : " (sin caja asignada: solo el peso del producto)"}
                           </p>
                         ) : channel.carrier_ids?.length > 0 ? (
@@ -1702,14 +1707,13 @@ function ChannelBreakdown({
   const [tab, setTab] = useState<LevelTab>("normal");
   const shippingAt = (at: number) => shippingFor(channel, carriers, grams, box, at);
   const shipped = levelPrices(cost, channel, levels, shippingAt);
-  const plain = levelPrices(cost, channel, levels);
   const tone = (profit: number) => (profit >= 0 ? "text-money" : "text-bad");
-  const tabs: { key: LevelTab; label: string; title: string; at: number; plain?: number }[] = [
+  const tabs: { key: LevelTab; label: string; title: string; at: number }[] = [
     ...(price ? [{ key: "own" as const, label: "Tu precio", title: "Tu precio", at: price }] : []),
-    ...(levels.list_extra > 0 ? [{ key: "list" as const, label: "Lista", title: `De lista (+${levels.list_extra}%)`, at: shipped.list, plain: plain.list }] : []),
-    { key: "normal", label: "Normal", title: `Normal (${levels.normal}%)`, at: shipped.normal, plain: plain.normal },
-    { key: "discount", label: "Descuento", title: `Con descuento (${levels.discount}%)`, at: shipped.discount, plain: plain.discount },
-    { key: "wholesale", label: `Mayoreo ${levels.wholesale_min}+`, title: `Mayoreo ${levels.wholesale_min}+ (${levels.wholesale}%)`, at: shipped.wholesale, plain: plain.wholesale },
+    ...(levels.list_extra > 0 ? [{ key: "list" as const, label: "Lista", title: `De lista (+${levels.list_extra}%)`, at: shipped.list }] : []),
+    { key: "normal", label: "Normal", title: `Normal (${levels.normal}%)`, at: shipped.normal },
+    { key: "discount", label: "Descuento", title: `Con descuento (${levels.discount}%)`, at: shipped.discount },
+    { key: "wholesale", label: `Mayoreo ${levels.wholesale_min}+`, title: `Mayoreo ${levels.wholesale_min}+ (${levels.wholesale}%)`, at: shipped.wholesale },
   ];
   const current = tabs.find((item) => item.key === tab) ?? tabs[0];
   const at = current.at;
@@ -1717,6 +1721,8 @@ function ChannelBreakdown({
   const profit = unitProfit(at, cost, channel, shippingAt(at));
   const pct = (value: number) => (at > 0 ? Math.round((value / at) * 100) : 0);
   const reseller = resellerAt(channel, at);
+  const pays = paysShipping(channel);
+  const discountPct = shippingDiscountPct(channel);
 
   return (
     <>
@@ -1739,33 +1745,25 @@ function ChannelBreakdown({
         ))}
       </div>
       <p className="font-semibold">{current.title}</p>
-      {current.plain !== undefined && <TipLine label="Precio sin envío" value={money(current.plain)} />}
-      <TipLine label={current.key === "own" ? "Precio" : "Precio con envío"} value={money(at)} />
-      {current.plain !== undefined && (
-        <p className="text-[11px] text-muted">Con envío ganas los mismos pesos que sin envío: se suma el envío y lo que el canal cobra sobre él.</p>
-      )}
+      <TipLine label={pays ? "Precio con envío gratis" : "Precio (el comprador paga el envío)"} value={money(at)} />
       <TipLine
         label={`Comisión e impuestos${reseller ? ` + revendedor ${reseller}%` : ""} (${channelPct(channel, at).toFixed(1)}%)`}
         value={`− ${money(channelFees(channel, at))}`}
       />
-      {quotes.length > 0 ? (
+      {!pays ? null : quotes.length > 0 ? (
         <>
+          {discountPct > 0 && (
+            <TipLine label={`Descuento al envío (${discountPct}%)`} value={`${money(quotes[quotes.length - 1].full)} → ${money(quotes[quotes.length - 1].cost)}`} />
+          )}
           <TipLine label={`Envío más barato · ${quotes[0].carrier.name}`} value={money(quotes[0].cost)} />
           {quotes.length > 1 && <TipLine label={`Envío más caro · ${quotes[quotes.length - 1].carrier.name}`} value={money(quotes[quotes.length - 1].cost)} />}
           <TipLine label="Peso que cobra" value={`${quotes[quotes.length - 1].kg.toFixed(2)} kg`} />
         </>
       ) : (
-        <TipLine label="Envío del canal" value={money(channel.shipping_cost)} />
+        <TipLine label="Envío del canal" value={money(discountedShipping(channel, channel.shipping_cost))} />
       )}
       {box && <TipLine label="Embalaje" value={money(box.cost)} />}
-      {current.key === "own" && (
-        <TipLine
-          label={`Ganas sin envío (${pct(unitProfit(at, cost, channel))}%)`}
-          value={money(unitProfit(at, cost, channel))}
-          tone={tone(unitProfit(at, cost, channel))}
-        />
-      )}
-      <TipLine strong label={`Ganas con envío (${pct(profit)}%)`} value={money(profit)} tone={tone(profit)} />
+      <TipLine strong label={`Ganas (${pct(profit)}%)`} value={money(profit)} tone={tone(profit)} />
       {!price && <p className="mt-1 text-muted">Sin precio en este canal: pon uno en Editar.</p>}
     </>
   );
@@ -1978,7 +1976,7 @@ export default function ProductsPage() {
                           <div>
                             {money(price)}
                             {tip}
-                            <div className={`text-xs ${tone(shipped)}`}>gana {money(shipped)} con envío</div>
+                            <div className={`text-xs ${tone(shipped)}`}>gana {money(shipped)}</div>
                           </div>
                         </td>
                       );

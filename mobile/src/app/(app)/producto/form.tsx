@@ -37,6 +37,7 @@ import {
   priceLevels,
   productCost,
   shippingFor,
+  paysShipping,
   suggestedPrice,
   suggestedPriceWithShipping,
   unitProfit,
@@ -1112,8 +1113,8 @@ export default function ProductFormScreen() {
             </Muted>
           )}
           <Muted>
-            Con envío suma el embalaje y el envío del canal; sin envío, el
-            cliente recoge o paga el envío.
+            Cada tienda suma el embalaje y, si tú pagas el envío en ella, el
+            envío (con su descuento).
           </Muted>
           {channels.length > 0 && (
             <Chips
@@ -1193,7 +1194,7 @@ export default function ProductFormScreen() {
                     hint={
                       useSuggested
                         ? "Se ajusta solo si cambian tus costos."
-                        : `Sugerido: ${money(suggestedShipped)} con envío · es precio ${LEVEL_LABEL[levelOf(price, levelPrices(cost.total, channel, levels, shippingAt), levels)]}`
+                        : `Sugerido: ${money(suggestedShipped)} ${paysShipping(channel) ? "con envío" : "(el comprador paga el envío)"} · es precio ${LEVEL_LABEL[levelOf(price, levelPrices(cost.total, channel, levels, shippingAt), levels)]}`
                     }
                   />
                   <Heading>Cómo se arma el precio</Heading>
