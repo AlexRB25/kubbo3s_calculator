@@ -53,7 +53,7 @@ import { filamentColors } from "@/lib/labels";
 import { duration, field, money, num, weight } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { imageUrl, supabase, uploadProductImage } from "@/lib/supabase";
-import type { Filament, Part, Plate, Printer, Product } from "@/lib/types";
+import type { Carrier, Channel, Filament, Packaging, Part, Plate, Printer, Product } from "@/lib/types";
 
 /** Tabs of the product form. */
 const SECTIONS = [
@@ -1674,6 +1674,103 @@ function ProductForm({ product, onDone }: { product?: Product; onDone: () => voi
 }
 
 /** Shows or hides the product in the public catalog (Mi catálogo). */
+type LevelTab = "own" | "list" | "normal" | "discount" | "wholesale";
+
+/**
+ * A product's detail in one channel, one price level at a time (tabs: your price, list, normal, discount,
+ * wholesale). Opens on Normal; each tab shows what comes out of selling at that price with shipping.
+ */
+function ChannelBreakdown({
+  channel,
+  carriers,
+  cost,
+  grams,
+  box,
+  levels,
+  custom,
+  price,
+}: {
+  channel: Channel;
+  carriers: Carrier[];
+  cost: number;
+  grams: number;
+  box: Packaging | undefined;
+  levels: PriceLevels;
+  custom: boolean;
+  price?: number;
+}) {
+  const [tab, setTab] = useState<LevelTab>("normal");
+  const shippingAt = (at: number) => shippingFor(channel, carriers, grams, box, at);
+  const shipped = levelPrices(cost, channel, levels, shippingAt);
+  const plain = levelPrices(cost, channel, levels);
+  const tone = (profit: number) => (profit >= 0 ? "text-money" : "text-bad");
+  const tabs: { key: LevelTab; label: string; title: string; at: number; plain?: number }[] = [
+    ...(price ? [{ key: "own" as const, label: "Tu precio", title: "Tu precio", at: price }] : []),
+    ...(levels.list_extra > 0 ? [{ key: "list" as const, label: "Lista", title: `De lista (+${levels.list_extra}%)`, at: shipped.list, plain: plain.list }] : []),
+    { key: "normal", label: "Normal", title: `Normal (${levels.normal}%)`, at: shipped.normal, plain: plain.normal },
+    { key: "discount", label: "Descuento", title: `Con descuento (${levels.discount}%)`, at: shipped.discount, plain: plain.discount },
+    { key: "wholesale", label: `Mayoreo ${levels.wholesale_min}+`, title: `Mayoreo ${levels.wholesale_min}+ (${levels.wholesale}%)`, at: shipped.wholesale, plain: plain.wholesale },
+  ];
+  const current = tabs.find((item) => item.key === tab) ?? tabs[0];
+  const at = current.at;
+  const quotes = shippingQuotes(channel, carriers, grams, box, at);
+  const profit = unitProfit(at, cost, channel, shippingAt(at));
+  const pct = (value: number) => (at > 0 ? Math.round((value / at) * 100) : 0);
+  const reseller = resellerAt(channel, at);
+
+  return (
+    <>
+      <p className="font-semibold">
+        {channel.name}
+        {custom && <span className="font-normal text-muted"> · niveles de este producto</span>}
+      </p>
+      <div role="tablist" aria-label="Nivel de precio" className="mb-1 flex flex-wrap gap-1">
+        {tabs.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={item.key === current.key}
+            onClick={() => setTab(item.key)}
+            className={`rounded-full border px-2 py-0.5 text-[11px] ${item.key === current.key ? "border-brand bg-brand/15 text-white" : "border-line text-muted hover:text-white"}`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <p className="font-semibold">{current.title}</p>
+      {current.plain !== undefined && <TipLine label="Precio sin envío" value={money(current.plain)} />}
+      <TipLine label={current.key === "own" ? "Precio" : "Precio con envío"} value={money(at)} />
+      {current.plain !== undefined && (
+        <p className="text-[11px] text-muted">Con envío ganas los mismos pesos que sin envío: se suma el envío y lo que el canal cobra sobre él.</p>
+      )}
+      <TipLine
+        label={`Comisión e impuestos${reseller ? ` + revendedor ${reseller}%` : ""} (${channelPct(channel, at).toFixed(1)}%)`}
+        value={`− ${money(channelFees(channel, at))}`}
+      />
+      {quotes.length > 0 ? (
+        <>
+          <TipLine label={`Envío más barato · ${quotes[0].carrier.name}`} value={money(quotes[0].cost)} />
+          {quotes.length > 1 && <TipLine label={`Envío más caro · ${quotes[quotes.length - 1].carrier.name}`} value={money(quotes[quotes.length - 1].cost)} />}
+          <TipLine label="Peso que cobra" value={`${quotes[quotes.length - 1].kg.toFixed(2)} kg`} />
+        </>
+      ) : (
+        <TipLine label="Envío del canal" value={money(channel.shipping_cost)} />
+      )}
+      {box && <TipLine label="Embalaje" value={money(box.cost)} />}
+      {current.key === "own" && (
+        <TipLine
+          label={`Ganas sin envío (${pct(unitProfit(at, cost, channel))}%)`}
+          value={money(unitProfit(at, cost, channel))}
+          tone={tone(unitProfit(at, cost, channel))}
+        />
+      )}
+      <TipLine strong label={`Ganas con envío (${pct(profit)}%)`} value={money(profit)} tone={tone(profit)} />
+      {!price && <p className="mt-1 text-muted">Sin precio en este canal: pon uno en Editar.</p>}
+    </>
+  );
+}
+
 function CatalogSwitch({ product }: { product: Product }) {
   const { busy, error, save } = useSave();
   const on = product.in_catalog ?? true;
@@ -1847,76 +1944,21 @@ export default function ProductsPage() {
                     {priced.map((channel) => {
                       const price = product.prices[channel.id];
                       const shippingAt = (at: number) => shippingFor(channel, carriers, grams, box, at);
-                      const suggestedPlain = suggestedPrice(cost, channel, margin);
                       const suggestedShipped = suggestedPriceWithShipping(cost, channel, margin, shippingAt);
-                      const at = price || suggestedShipped;
-                      const quotes = shippingQuotes(channel, carriers, grams, box, at);
                       // Without a price of their own, what selling at the suggested price (with shipping) would leave.
                       const estimated = unitProfit(suggestedShipped, cost, channel, shippingAt(suggestedShipped));
                       const tip = (
-                        <InfoTip label={`Detalle en ${channel.name}`}>
-                          <p className="font-semibold">{channel.name}</p>
-                          {price ? <TipLine label="Tu precio" value={money(price)} /> : null}
-                          <TipLine label="Sugerido sin envío" value={money(suggestedPlain)} />
-                          <TipLine label="Sugerido con envío" value={money(suggestedShipped)} />
-                          <p className="text-[11px] text-muted">
-                            Con envío ganas los mismos pesos que sin envío: se suma el envío y lo que el canal cobra sobre él.
-                          </p>
-                          {(() => {
-                            const atLevel = levelPrices(cost, channel, levels, shippingAt);
-                            return (
-                              <>
-                                <p className="mt-1 font-semibold">
-                                  Niveles con envío{Object.keys(product.price_levels ?? {}).length ? " (de este producto)" : ""}
-                                </p>
-                                {levels.list_extra > 0 && <TipLine label={`De lista (+${levels.list_extra}%)`} value={money(atLevel.list)} />}
-                                <TipLine label={`Normal (${levels.normal}%)`} value={money(atLevel.normal)} />
-                                <TipLine label={`Con descuento (${levels.discount}%)`} value={money(atLevel.discount)} />
-                                <TipLine label={`Mayoreo ${levels.wholesale_min}+ (${levels.wholesale}%)`} value={money(atLevel.wholesale)} />
-                              </>
-                            );
-                          })()}
-                          <TipLine
-                            label={`Comisión e impuestos${resellerAt(channel, at) ? ` + revendedor ${resellerAt(channel, at)}%` : ""} (${channelPct(channel, at).toFixed(1)}%)`}
-                            value={`− ${money(channelFees(channel, at))}`}
+                        <InfoTip interactive label={`Detalle en ${channel.name}`}>
+                          <ChannelBreakdown
+                            channel={channel}
+                            carriers={carriers}
+                            cost={cost}
+                            grams={grams}
+                            box={box}
+                            levels={levels}
+                            custom={Object.keys(product.price_levels ?? {}).length > 0}
+                            price={price || undefined}
                           />
-                          {quotes.length > 0 ? (
-                            <>
-                              <TipLine label={`Envío más barato · ${quotes[0].carrier.name}`} value={money(quotes[0].cost)} />
-                              {quotes.length > 1 && (
-                                <TipLine label={`Envío más caro · ${quotes[quotes.length - 1].carrier.name}`} value={money(quotes[quotes.length - 1].cost)} />
-                              )}
-                              <TipLine label="Peso que cobra" value={`${quotes[quotes.length - 1].kg.toFixed(2)} kg`} />
-                            </>
-                          ) : (
-                            <TipLine label="Envío del canal" value={money(channel.shipping_cost)} />
-                          )}
-                          {box && <TipLine label="Embalaje" value={money(box.cost)} />}
-                          {price ? (
-                            <>
-                              <TipLine
-                                strong
-                                label={`Ganas sin envío (${Math.round((unitProfit(price, cost, channel) / price) * 100)}%)`}
-                                value={money(unitProfit(price, cost, channel))}
-                                tone={tone(unitProfit(price, cost, channel))}
-                              />
-                              <TipLine
-                                label={`Ganas con envío (${Math.round((unitProfit(price, cost, channel, shippingAt(price)) / price) * 100)}%)`}
-                                value={money(unitProfit(price, cost, channel, shippingAt(price)))}
-                                tone={tone(unitProfit(price, cost, channel, shippingAt(price)))}
-                              />
-                            </>
-                          ) : (
-                            <>
-                              <TipLine
-                                strong
-                                label={`Ganancia estimada al sugerido (${suggestedShipped > 0 ? Math.round((estimated / suggestedShipped) * 100) : 0}%)`}
-                                value={money(estimated)}
-                                tone={tone(estimated)}
-                              />
-                              <p className="mt-1 text-muted">Sin precio en este canal: pon uno en Editar.</p>
-                            </>
-                          )}
                         </InfoTip>
                       );
                       if (!price) {
