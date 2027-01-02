@@ -34,7 +34,8 @@ export type SliceReport = {
 
 /** How big a printed piece is: the box that wraps it as it sits on the plate, in mm (length ≥ width, then height). */
 /** `volume`: mm³ of the piece (its mesh in a 3MF; in a G-code, the filament that goes into it), to share a plate's cost. */
-export type PieceSize = { name: string; size: [number, number, number]; volume?: number };
+/** `id`: the 3MF object it comes from, to name it like its piece. */
+export type PieceSize = { name: string; size: [number, number, number]; volume?: number; id?: string };
 
 /** Bambu's internal printer codes, for files that do not name the model. */
 const BAMBU_MODELS: Record<string, string> = {
@@ -133,7 +134,7 @@ export function readSlice(bytes: Uint8Array, fileName: string): SliceReport {
     // The meshes too (for the size of each piece), unless they are huge.
     files = unzipSync(bytes, {
       filter: (file) =>
-        /^Metadata\/(slice_info\.config|project_settings\.config|(plate|top|pick)_\d+\.png)$/i.test(file.name) ||
+        /^Metadata\/(slice_info\.config|project_settings\.config|model_settings\.config|(plate|top|pick)_\d+\.png)$/i.test(file.name) ||
         (/^3D\/.+\.model$/i.test(file.name) && file.originalSize < 120_000_000),
     });
   } catch {
@@ -208,7 +209,64 @@ export function readSlice(bytes: Uint8Array, fileName: string): SliceReport {
   } catch {
     sizes = [];
   }
+  try {
+    tellPiecesApart(plates, sizes, files['Metadata/model_settings.config'] ? strFromU8(files['Metadata/model_settings.config']) : '');
+  } catch {
+    // Without the project's settings the pieces stay grouped by their names.
+  }
   return { slicer, printerModel, plates: plates.sort((a, b) => a.index - b.index), warnings, sizes };
+}
+
+/**
+ * Names the pieces by what they are, not only by their names: a model split into parts can call every part
+ * "Pikachu.stl_1", "Pikachu.stl_2"… (different pieces), while copies can be "Tapa" and "Tapa -1" (the same one).
+ * Bambu Studio / OrcaSlicer say which mesh each object on a plate is (model_settings.config) and how many faces it
+ * has: objects with the same name and mesh are one piece; same name and another mesh, "Pikachu 1", "Pikachu 2"….
+ * Rewrites the plates' objects and the sizes with those names.
+ */
+export function tellPiecesApart(plates: SlicedPlate[], sizes: PieceSize[], settings: string) {
+  if (!settings) return;
+  const faces = new Map<string, string>();
+  for (const match of settings.matchAll(/<object\s+id="(\d+)"[^>]*>([\s\S]*?)<\/object>/g)) {
+    const count = /face_count="(\d+)"/.exec(match[2])?.[1];
+    if (count) faces.set(match[1], count);
+  }
+  const objectOf = new Map<string, string>();
+  for (const match of settings.matchAll(/<model_instance>([\s\S]*?)<\/model_instance>/g)) {
+    const meta = Object.fromEntries([...match[1].matchAll(/key="(\w+)"\s+value="([^"]*)"/g)].map((item) => [item[1], item[2]]));
+    if (meta.identify_id && meta.object_id) objectOf.set(meta.identify_id, meta.object_id);
+  }
+  if (!faces.size || !objectOf.size) return;
+
+  // Every mesh each name is used with, in order of appearance.
+  const meshes = new Map<string, string[]>();
+  const found = plates.map((plate) =>
+    plate.objects.map((object, index) => {
+      const id = objectOf.get(String(plate.objectIds?.[index] ?? ''));
+      const mesh = (id && faces.get(id)) || '';
+      const base = pieceName(object);
+      const list = meshes.get(base.toLowerCase()) ?? [];
+      if (mesh && !list.includes(mesh)) list.push(mesh);
+      meshes.set(base.toLowerCase(), list);
+      return { id, mesh, base };
+    }),
+  );
+  const labelOf = (base: string, mesh: string) => {
+    const list = meshes.get(base.toLowerCase()) ?? [];
+    return list.length > 1 && mesh ? `${base} ${list.indexOf(mesh) + 1}` : base;
+  };
+  const byObject = new Map<string, string>();
+  plates.forEach((plate, number) => {
+    plate.objects = found[number].map(({ id, mesh, base }) => {
+      const label = labelOf(base, mesh);
+      if (id) byObject.set(id, label);
+      return label;
+    });
+  });
+  for (const size of sizes) {
+    const label = size.id ? byObject.get(size.id) : undefined;
+    if (label) size.name = label;
+  }
 }
 
 // ── Resin: time and ml from the files of resin slicers ──
@@ -475,7 +533,7 @@ export function pieceSizes(files: Record<string, Uint8Array>): PieceSize[] {
     const height = box[5] - box[2];
     const round = (value: number) => Math.round(value * 10) / 10;
     if (length > 0 && width > 0 && height > 0)
-      sizes.push({ name: objects.get(key)?.name ?? '', size: [round(length), round(width), round(height)], ...(volume > 0 ? { volume: Math.round(volume) } : {}) });
+      sizes.push({ name: objects.get(key)?.name ?? '', size: [round(length), round(width), round(height)], ...(volume > 0 ? { volume: Math.round(volume) } : {}), ...(item.objectid ? { id: item.objectid } : {}) });
   }
   return sizes;
 }
@@ -737,6 +795,8 @@ export function pieceName(object: string) {
     .replace(/\.(stl|3mf|obj|step|stp|amf)(?:[_ -]?\d+)?$/i, '')
     .replace(/\s*\(\d+\)$/, '')
     .replace(/[\s_-]*(copy|copia)(?:[\s_-]*\d+)?$/i, '')
+    // "Tapa -1", "Tapa -2": Bambu Studio's copies.
+    .replace(/\s+-\d+$/, '')
     .trim();
   return name || 'Pieza';
 }
