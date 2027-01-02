@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { PurchaseForm } from "./PurchaseForm";
 import { CountForm, StockHistory } from "./StockDialogs";
 import { FilamentCatalog } from "./FilamentCatalog";
@@ -26,7 +26,16 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
     (filament) => isResin(filament) === resin,
   );
   const big = resin ? "L" : "kg";
-  const [editing, setEditing] = useState<Filament | "new" | null>(null);
+  const [chosen, setChosen] = useState<Filament | "new" | null>(null);
+  // "?editar=<id>" (the link "editar precio" of a product) opens that one as soon as its data is in.
+  const [linked, setLinked] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("editar"),
+  );
+  const editing = chosen ?? (linked ? (filaments.find((item) => item.id === linked) ?? null) : null);
+  const setEditing = (value: Filament | "new" | null) => {
+    setLinked(null);
+    setChosen(value);
+  };
   const [buying, setBuying] = useState<Filament | "any" | null>(null);
   // Agregar (gift, what was already there) uses the same dialog as Arquear, adding instead of counting.
   const [addMode, setAddMode] = useState(false);
@@ -45,20 +54,6 @@ export function SpoolsPage({ kind }: { kind: "filament" | "resin" }) {
   );
   const current = editing === "new" ? undefined : (editing ?? undefined);
 
-  // "?editar=<id>" (the link "editar precio" of a product) opens that one, once its data is in.
-  const opened = useRef(false);
-  useEffect(() => {
-    if (opened.current) return;
-    const id = new URLSearchParams(window.location.search).get("editar");
-    if (!id) {
-      opened.current = true;
-      return;
-    }
-    const found = filaments.find((item) => item.id === id);
-    if (!found) return;
-    opened.current = true;
-    setEditing(found);
-  }, [filaments]);
 
   // Search, filters and order of the list (only on screen, not saved). Brands are grouped without minding capitals.
   const [query, setQuery] = useState("");
